@@ -216,13 +216,79 @@ class LienTest {
         assertArrayEquals(donnees, laptop.recus.toByteArray())
     }
 
-    @Test(timeout = 20_000) fun `le BONJOUR du laptop peut etre en retard sur un RECU de l'ancien tunnel`() {
-        class Direct : Tunnel {
-            val trames = mutableListOf<ByteArray>()
-            override fun envoyer(octets: ByteArray): Boolean { trames.add(octets); return true }
-            override fun fermer() {}
+    /** Tunnel piloté à la main. `reaction` : appelée pendant l'envoi, comme une réponse très rapide. */
+    private class Direct(val reaction: (ByteArray) -> Unit = {}) : Tunnel {
+        val trames = mutableListOf<ByteArray>()
+        override fun envoyer(octets: ByteArray): Boolean { trames.add(octets); reaction(octets); return true }
+        override fun fermer() {}
+        fun donnees() = trames.filter { it[0].toInt() == Trame.DONNEES }
+    }
+
+    private fun bonjour(recu: Int) = Trame.json(Trame.BONJOUR, JSONObject().put("version", 1).put("recu", recu))
+
+    @Test(timeout = 20_000) fun `un RECU qui depasse le renvoi en cours ne fausse pas les positions`() {
+        val temoin = Temoin()
+        val lien = lien(temoin)
+        val ancien = Direct()
+        lien.essayer(ancien)
+        lien.recevoir(ancien, bonjour(0))
+        val tout = octets(400, 6)
+        for (i in 0 until 4) lien.sortie.write(tout, i * 100, 100)
+        lateinit var nouveau: Direct
+        // Le laptop avait déjà 350 octets par l'ancien tunnel : il le dit dès la première trame renvoyée.
+        nouveau = Direct { if (it[0].toInt() == Trame.DONNEES) lien.recevoir(nouveau, Trame.recu(350)) }
+        lien.essayer(nouveau)
+        lien.recevoir(nouveau, bonjour(50))
+        lien.sortie.write(byteArrayOf(7, 8))
+        val attendu = tout + byteArrayOf(7, 8)
+        for (t in nouveau.donnees()) {
+            val p = Trame.lirePosition(t).toInt()
+            assertArrayEquals(attendu.copyOfRange(p, p + t.size - 9), t.copyOfRange(9, t.size))
         }
-        fun bonjour(recu: Int) = Trame.json(Trame.BONJOUR, JSONObject().put("version", 1).put("recu", recu))
+        assertEquals(400, Trame.lirePosition(nouveau.donnees().last()))
+        assertTrue(temoin.fins.isEmpty() && temoin.coupures.isEmpty())
+    }
+
+    @Test(timeout = 20_000) fun `un tunnel remplace ne livre plus rien`() {
+        val temoin = Temoin()
+        val lien = lien(temoin)
+        val ancien = Direct()
+        val nouveau = Direct()
+        lien.essayer(ancien)
+        lien.recevoir(ancien, bonjour(0))
+        lien.essayer(nouveau)
+        lien.recevoir(nouveau, bonjour(0))
+        lien.sortie.write(ByteArray(10))
+        lien.recevoir(ancien, Trame.donnees(0, byteArrayOf(1, 2, 3)))
+        lien.recevoir(ancien, Trame.recu(10))
+        lien.recevoir(ancien, Trame.json(Trame.FIN, JSONObject().put("raison", "stop")))
+        lien.perdu(ancien)
+        assertEquals(0, lien.entree.available())
+        assertTrue(lien.connecte && temoin.fins.isEmpty() && temoin.coupures.isEmpty())
+        // Le RECU ignoré n'a rien effacé : les octets repartent sur le tunnel suivant.
+        val dernier = Direct()
+        lien.essayer(dernier)
+        lien.recevoir(dernier, bonjour(0))
+        assertEquals(1, dernier.donnees().size)
+    }
+
+    @Test(timeout = 20_000) fun `un tunnel plus ancien ne reprend pas la place du plus recent`() {
+        val temoin = Temoin()
+        val lien = lien(temoin)
+        val lent = Direct()
+        val rapide = Direct()
+        lien.essayer(lent)
+        lien.essayer(rapide)
+        lien.recevoir(rapide, bonjour(0))
+        lien.recevoir(lent, bonjour(0))
+        assertEquals(1, temoin.ouvertures.size)
+        lien.sortie.write(ByteArray(10))
+        assertEquals(1, rapide.donnees().size)
+        assertEquals(0, lent.donnees().size)
+        assertEquals(listOf(1, 2), listOf(lent, rapide).map { Trame.lireJson(it.trames[0]).getInt("tunnel") })
+    }
+
+    @Test(timeout = 20_000) fun `le BONJOUR du laptop peut etre en retard sur un RECU de l'ancien tunnel`() {
         val temoin = Temoin()
         val lien = lien(temoin)
         val ancien = Direct()

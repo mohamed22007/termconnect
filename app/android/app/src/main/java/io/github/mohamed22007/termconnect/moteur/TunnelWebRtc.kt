@@ -103,6 +103,7 @@ class TunnelWebRtc(
         suite.mort()
     }
 
+    /** Rien n'est livré après `fermer`, même ce qui attendait déjà sur `fil`. */
     private fun surFil(action: () -> Unit) = fil.execute { if (!synchronized(this) { ferme }) action() }
 
     private open class ObservateurSdp : SdpObserver {
@@ -141,7 +142,7 @@ class TunnelWebRtc(
             PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(contexte).createInitializationOptions())
             PeerConnectionFactory.builder().createPeerConnectionFactory().also {
                 fabrique = it
-                // Sinon, WebRTC écrit des adresses IP dans logcat. À faire après la fabrique, qui remet le réglage d'origine.
+                // Sinon, WebRTC écrit des adresses IP dans logcat.
                 Logging.enableLogToDebugOutput(Logging.Severity.LS_NONE)
             }
         }
