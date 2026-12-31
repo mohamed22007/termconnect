@@ -23,7 +23,7 @@ android {
         }
     }
     packaging {
-        resources.excludes += ['META-INF/INDEX.LIST', 'META-INF/io.netty.versions.properties', 'META-INF/versions/**', 'META-INF/DEPENDENCIES']
+        resources.excludes += ['META-INF/INDEX.LIST', 'META-INF/io.netty.versions.properties', 'META-INF/versions/**', 'META-INF/DEPENDENCIES', 'META-INF/native-image/**', 'org/bouncycastle/**']
     }
     buildTypes {
         // Pas de clé ici : l'APK sort non signé, puis .github/scripts/signer-apk.sh le signe.
@@ -38,6 +38,14 @@ android {
 tasks.withType(Test).configureEach {
     systemProperty 'exemples', rootProject.file('../../protocole/exemples').path
     inputs.dir rootProject.file('../../protocole/exemples')
+}
+
+// L'app lit le QR code avec ZXing. ML Kit ajoutait 7 Mo et un envoi de statistiques à Google.
+configurations.configureEach {
+    exclude group: 'com.google.mlkit'
+    exclude group: 'com.google.android.gms'
+    exclude group: 'com.google.firebase'
+    exclude group: 'com.google.android.datatransport'
 }
 
 dependencies {

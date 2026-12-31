@@ -15,3 +15,7 @@
 -dontwarn io.netty.**
 -dontwarn org.slf4j.**
 -dontwarn org.bouncycastle.**
+
+# Scanner de QR code : ML Kit est retiré, voir build.gradle.
+-dontwarn com.google.mlkit.**
+-dontwarn com.google.android.gms.**

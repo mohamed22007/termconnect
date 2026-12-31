@@ -1,41 +1,33 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Logo provisoire : mêmes tracés que public/logo.svg. -->
+<!-- Logo C : mêmes tracés que public/logo.svg. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
+    android:viewportWidth="768"
+    android:viewportHeight="768">
+    <!-- Android peut couper 1/6 de chaque côté : le logo de 512 est au milieu de 768. -->
     <group
-        android:pivotX="54"
-        android:pivotY="54"
-        android:scaleX="0.8"
-        android:scaleY="0.8"
-        android:translateX="1.5"
-        android:translateY="-2.5">
-        <path
-            android:pathData="M30 35h36a4 4 0 0 1 4 4v21a4 4 0 0 1-4 4H30a4 4 0 0 1-4-4V39a4 4 0 0 1 4-4zM21 71h45"
-            android:strokeColor="@color/clair"
-            android:strokeLineCap="round"
-            android:strokeLineJoin="round"
-            android:strokeWidth="3.5" />
-        <path
-            android:pathData="M35 43l7 6.5-7 6.5"
-            android:strokeColor="@color/corail"
-            android:strokeLineCap="round"
-            android:strokeLineJoin="round"
-            android:strokeWidth="3.5" />
+        android:translateX="128"
+        android:translateY="105">
         <path
             android:fillColor="@color/petrole"
-            android:pathData="M67 44h13a4 4 0 0 1 4 4v26a4 4 0 0 1-4 4H67a4 4 0 0 1-4-4V48a4 4 0 0 1 4-4z"
-            android:strokeColor="@color/corail"
-            android:strokeLineCap="round"
-            android:strokeLineJoin="round"
-            android:strokeWidth="3.5" />
+            android:pathData="M126,142h220a22,22 0,0 1,22 22v144a22,22 0,0 1,-22 22h-220a22,22 0,0 1,-22 -22v-144a22,22 0,0 1,22 -22zM91,342h290a15,15 0,0 1,0 30h-290a15,15 0,0 1,0 -30z" />
         <path
-            android:pathData="M71 56l5 5-5 5"
-            android:strokeColor="@color/clair"
+            android:pathData="M150,196l40,40 -40,40M210,276h42"
+            android:strokeColor="#ffffff"
             android:strokeLineCap="round"
             android:strokeLineJoin="round"
-            android:strokeWidth="3.5" />
+            android:strokeWidth="22" />
+        <path
+            android:fillColor="@color/corail"
+            android:pathData="M324,196h78a30,30 0,0 1,30 30v160a30,30 0,0 1,-30 30h-78a30,30 0,0 1,-30 -30v-160a30,30 0,0 1,30 -30z"
+            android:strokeColor="@color/fond_logo"
+            android:strokeWidth="16" />
+        <path
+            android:pathData="M336,270l36,36 -36,36"
+            android:strokeColor="@color/petrole"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:strokeWidth="22" />
     </group>
 </vector>
