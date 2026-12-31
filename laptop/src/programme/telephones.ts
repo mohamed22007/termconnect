@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { cheminPrive, ecrirePrive, lirePrive } from './prive.ts';
@@ -95,6 +95,8 @@ function modifierCles(id: string, cle: string | null): void {
     mode = statSync(fichier).mode & 0o777;
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
+    // Un lien vers un disque absent, par exemple : ne pas mettre un fichier à sa place.
+    if (cle && lstatSync(fichier, { throwIfNoEntry: false })) throw e;
   }
   let neuf = texte
     .split(/(?<=\n)/)

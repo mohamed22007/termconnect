@@ -221,6 +221,18 @@ test('authorized_keys : les autres lignes, les droits et un lien symbolique sont
   process.env.HOME = maison;
 });
 
+test('authorized_keys : un lien symbolique cassé n’est pas remplacé', () => {
+  process.env.HOME = mkdtempSync(join(tmpdir(), 'tc-'));
+  mkdirSync(join(process.env.HOME, '.ssh'));
+  const lien = join(process.env.HOME, '.ssh/authorized_keys');
+  symlinkSync('../absent/cles', lien);
+  assert.throws(() => ajouter({ id: 'un', nom: 'a', secret: 's' }, nouvelleCle()));
+  assert.ok(lstatSync(lien).isSymbolicLink());
+  assert.deepEqual(telephones(), []);
+  retirer('un');
+  process.env.HOME = maison;
+});
+
 test('authorized_keys : une ligne qui n’est pas en UTF-8 est gardée octet par octet', () => {
   process.env.HOME = mkdtempSync(join(tmpdir(), 'tc-'));
   mkdirSync(join(process.env.HOME, '.ssh'));
