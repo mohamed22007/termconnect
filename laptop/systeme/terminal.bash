@@ -23,7 +23,8 @@ _termconnect() {
   local id code debut ancien
   # TMUX_TMPDIR changerait le chemin de la socket : le téléphone ne trouverait plus ce terminal.
   local tmux=(env -u TMUX_TMPDIR tmux -u -L termconnect -f "$reglages")
-  id=$(\command timeout --foreground 5 "${tmux[@]}" new-session -d -x - -y - -c "$PWD" -P -F '#{session_id}' -- "$BASH" -i) && [[ $id == '$'* ]] || {
+  # Pas « id=$(…) » : un tmux figé garde la sortie ouverte, et le shell attendrait sans fin.
+  \builtin read -r -t 6 id < <(\command timeout --foreground -k 1 5 "${tmux[@]}" new-session -d -x - -y - -c "$PWD" -P -F '#{session_id}' -- "$BASH" -i) && [[ $id == '$'* ]] || {
     \builtin echo "Term Connect : ce terminal n'est pas partagé." >&2
     return 0
   }
