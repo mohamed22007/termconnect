@@ -142,6 +142,24 @@ test('coupure avant « enregistre » : rien n’est ajouté ; le même télépho
   assert.equal(telephones().length, avant + 1);
 });
 
+test('une offre avec deux empreintes ne prend pas la place du téléphone', async () => {
+  const p = await pair(null);
+  const certificat = await creerCertificat();
+  const vrai = apparier(p.texte, nouvelleCle(), { certificat });
+  vrai.catch(() => {});
+  while (!p.questions()) await new Promise((ok) => setTimeout(ok, 50));
+  // Quelqu'un a photographié le QR code : il lit l'offre du vrai téléphone et recopie son empreinte.
+  const autre = new Appels(rdv, lireQr(p.texte).secret);
+  const ecoute = (autre as unknown as { ecoute: { envoyer(m: { sdp?: string }): void } }).ecoute;
+  const envoyer = ecoute.envoyer;
+  const copie = `a=fingerprint:sha-256 ${certificat.empreinte.toString('hex').match(/../g)!.join(':')}\r\n`;
+  ecoute.envoyer = (m) =>
+    envoyer(m.sdp ? { ...m, sdp: m.sdp.replace(/(a=fingerprint:.*\r\n)([^]*)(m=application[^]*?a=mid:.*\r\n)/, `${copie}$2$3$1`) } : m);
+  await assert.rejects(autre.ouvrir('appairage', { delai: 4_000 }));
+  p.partir();
+  await assert.rejects(vrai, refus('non'));
+});
+
 test('mauvais certificat, mauvaise clé, canal « lien » avec un QR code : rien', async () => {
   const p = await pair(true);
   const faux = p.texte.replace(lireQr(p.texte).cert, randomBytes(32).toString('base64url'));
