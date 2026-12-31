@@ -216,6 +216,33 @@ class LienTest {
         assertArrayEquals(donnees, laptop.recus.toByteArray())
     }
 
+    @Test(timeout = 20_000) fun `le BONJOUR du laptop peut etre en retard sur un RECU de l'ancien tunnel`() {
+        class Direct : Tunnel {
+            val trames = mutableListOf<ByteArray>()
+            override fun envoyer(octets: ByteArray): Boolean { trames.add(octets); return true }
+            override fun fermer() {}
+        }
+        fun bonjour(recu: Int) = Trame.json(Trame.BONJOUR, JSONObject().put("version", 1).put("recu", recu))
+        val temoin = Temoin()
+        val lien = lien(temoin)
+        val ancien = Direct()
+        val nouveau = Direct()
+        lien.essayer(ancien)
+        lien.recevoir(ancien, bonjour(0))
+        val donnees = octets(150, 5)
+        lien.sortie.write(donnees, 0, 100)
+        lien.essayer(nouveau)
+        // Le laptop répond, puis reçoit encore 60 octets par l'ancien tunnel. Le RECU arrive avant la réponse.
+        lien.recevoir(ancien, Trame.recu(100))
+        lien.sortie.write(donnees, 100, 50)
+        lien.recevoir(nouveau, bonjour(40))
+        assertTrue(temoin.fins.isEmpty())
+        assertEquals(listOf(Trame.BONJOUR, Trame.REGLAGE, Trame.DONNEES), nouveau.trames.map { it[0].toInt() })
+        val t = nouveau.trames.last()
+        assertEquals(100, Trame.lirePosition(t))
+        assertArrayEquals(donnees.copyOfRange(100, 150), t.copyOfRange(9, t.size))
+    }
+
     @Test(timeout = 20_000) fun `silence de 15 secondes puis delai ecoule`() {
         val temoin = Temoin()
         val lien = lien(temoin)

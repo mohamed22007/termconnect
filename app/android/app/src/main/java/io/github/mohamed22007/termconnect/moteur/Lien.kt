@@ -178,7 +178,8 @@ class Lien(
     private fun adopter(tunnel: Tunnel, bonjour: JSONObject) {
         if (bonjour.getInt("version") != 1) return finir("version")
         val position = bonjour.getLong("recu")
-        if (position !in confirme..envoye) return finir("lien_inconnu")
+        // Plus petit que `confirme` : un RECU de l'ancien tunnel est arrivé entre-temps. Le laptop a donc bien ces octets.
+        if (position > envoye) return finir("lien_inconnu")
         val ancien = actif
         candidat = null
         actif = tunnel

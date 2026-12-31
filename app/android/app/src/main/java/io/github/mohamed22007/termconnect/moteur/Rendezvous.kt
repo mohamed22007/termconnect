@@ -26,6 +26,8 @@ class Rendezvous(
     private val vus = LinkedHashSet<String>()
     private var clients = emptyList<Mqtt3AsyncClient>()
     private val prets = HashSet<Mqtt3AsyncClient>()
+    /** Change à chaque ouverture et fermeture : un client plus ancien doit s'arrêter. */
+    @Volatile private var ouverture = 0
 
     val pret get() = prets.isNotEmpty()
 
@@ -43,6 +45,7 @@ class Rendezvous(
     }
 
     fun fermer() {
+        ouverture++
         clients.forEach { it.disconnect() }
         clients = emptyList()
         prets.clear()
@@ -50,6 +53,7 @@ class Rendezvous(
 
     private fun creer(serveur: ServeurRdv): Mqtt3AsyncClient {
         val uri = URI(serveur.url)
+        val mienne = ouverture
         lateinit var client: Mqtt3AsyncClient
         client = MqttClient.builder().useMqttVersion3()
             .identifier(b64(aleatoire(16)))
@@ -57,8 +61,12 @@ class Rendezvous(
             .sslWithDefaultConfig()
             .webSocketConfig().serverPath(uri.path.trimStart('/')).applyWebSocketConfig()
             .automaticReconnect().initialDelay(1, TimeUnit.SECONDS).maxDelay(15, TimeUnit.SECONDS).applyAutomaticReconnect()
-            .addDisconnectedListener { fil.execute { prets.remove(client) } }
-            .addConnectedListener { fil.execute { abonner(client) } }
+            .addDisconnectedListener {
+                if (mienne != ouverture) it.reconnector.reconnect(false)
+                fil.execute { prets.remove(client) }
+            }
+            // `disconnect` ne fait rien pendant l'attente d'un nouvel essai : le client revient alors ici.
+            .addConnectedListener { fil.execute { if (mienne == ouverture) abonner(client) else client.disconnect() } }
             .buildAsync()
         client.publishes(MqttGlobalPublishFilter.ALL) { publication ->
             val octets = publication.payloadAsBytes
@@ -74,7 +82,6 @@ class Rendezvous(
     }
 
     private fun abonner(client: Mqtt3AsyncClient) {
-        if (client !in clients) return
         client.subscribeWith().topicFilter(versTelephone.sujet).qos(MqttQos.AT_MOST_ONCE).send().whenComplete { _, erreur ->
             if (erreur == null) fil.execute { if (client in clients && prets.add(client)) surPret() }
         }
