@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createConnection } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -149,6 +149,24 @@ test('E06-REQ-11 et 14 : le fichier reçu prend son nom, sans rien remplacer', a
   assert.equal(readFileSync(join(d, 'photo.jpg'), 'utf8'), 'ancien');
   assert.equal(readFileSync(join(d, 'photo (1).jpg'), 'utf8'), 'neuf');
   assert.deepEqual(JSON.parse(readFileSync(LISTE, 'utf8')), []);
+  t.fermer();
+  p.fin();
+});
+
+test('la liste ne peut plus être écrite : le fichier arrivé est annoncé une fois, sans erreur', async () => {
+  const p = await programme();
+  const d = dossier();
+  const t = await p.tel('T11');
+  t.envoyer({ type: 'temporaire', id: ID, chemin: partie(d) });
+  await pause();
+  writeFileSync(partie(d), 'x');
+  const etat = join(LISTE, '..');
+  chmodSync(etat, 0o500);
+  t.envoyer({ type: 'nommer', id: ID, nom: 'photo.jpg' });
+  assert.deepEqual(await t.lire(), { type: 'nomme', id: ID, nom: 'photo.jpg' });
+  t.envoyer({ type: 'temporaire', id: ID2, chemin: partie(d, ID2) });
+  assert.deepEqual(await t.lire(), { type: 'erreur', id: ID2, raison: 'acces_refuse' });
+  chmodSync(etat, 0o700);
   t.fermer();
   p.fin();
 });

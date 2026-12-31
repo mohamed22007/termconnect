@@ -139,6 +139,8 @@ export function creerSuivi(telephones?: () => Telephone[]): Record<string, Trait
  * Jamais pour une simple coupure du tunnel. À appeler après avoir coupé sa connexion SSH.
  * Ses envois commencés deviennent « Transfert interrompu », ses fichiers incomplets sont effacés.
  * Un `send` pas encore commencé continue d'attendre.
+ * Un lien « nouveau » remplace l'ancien : appeler ceci AVANT d'ouvrir SSH pour le nouveau,
+ * sinon ce sont ses transferts à lui qui seraient arrêtés.
  */
 export function lienPerdu(telephone: string): void {
   canaux.get(telephone)?.fermer();
@@ -180,7 +182,7 @@ function recevoir(telephone: string, m: Message, e: Echange): void {
       const nom = donnerNom(connu.chemin, m.nom);
       nommes.set(id, { telephone, nom });
       e.envoyer({ type: 'nomme', id, nom });
-      enregistrer(temporaires.filter((t) => t !== connu));
+      oublier(temporaires.filter((t) => t !== connu));
     } else if (m.type === 'abandon' && connu) nettoyer((t) => t === connu);
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code ?? '';
@@ -228,11 +230,16 @@ function enregistrer(liste: Temporaire[]): void {
 /** Un fichier pas encore créé reste dans la liste : le téléphone a pu demander son écriture juste avant. */
 function nettoyer(choix: (t: Temporaire) => boolean): void {
   const reste = temporaires.filter((t) => !(choix(t) && effacer(t)));
-  if (reste.length === temporaires.length) return;
+  if (reste.length !== temporaires.length) oublier(reste);
+}
+
+/** Disque plein : l'ancienne liste reste sur le disque, sans danger. */
+function oublier(reste: Temporaire[]): void {
+  temporaires = reste;
   try {
     enregistrer(reste);
   } catch {
-    temporaires = reste; // disque plein : la liste sera relue au démarrage, sans danger
+    // Relue et vérifiée au prochain démarrage.
   }
 }
 
