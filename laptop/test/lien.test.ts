@@ -113,6 +113,30 @@ test('flux : au plus 4 Mio non confirmés, doublons ignorés, trou refusé', asy
   f.detruire();
 });
 
+test('flux : un RECU plus loin que le renvoi en cours ne décale pas les octets', async () => {
+  const trames: { position: number; donnees: Buffer }[] = [];
+  let attente = 0;
+  const canal = () =>
+    ({ envoyer: (o: Buffer) => o[0] === 2 && trames.push({ position: Number(o.readBigUInt64BE(1)), donnees: o.subarray(9) }), enAttente: () => attente, surPlace() {} }) as unknown as Canal;
+  const source = new Duplex({ read() {}, write: (_o, _c, ok) => ok() });
+  const f = new Flux(source);
+  f.brancher(canal(), 0);
+  const tout = randomBytes(200_000);
+  source.push(tout);
+  await attendre(20);
+  // Le nouveau tunnel est plein. Pendant ce temps, l'ancien a livré plus que ce que BONJOUR disait.
+  attente = Infinity;
+  trames.length = 0;
+  const nouveau = canal();
+  f.brancher(nouveau, 0);
+  assert.equal(f.confirmer(100_000), true);
+  attente = 0;
+  nouveau.surPlace();
+  assert.equal(trames[0]!.position, 100_000);
+  assert.ok(Buffer.concat(trames.map((t) => t.donnees)).equals(tout.subarray(100_000)));
+  f.detruire();
+});
+
 test('coupures au hasard pendant un gros transfert dans les deux sens : octets identiques, une seule session', async () => {
   const p = appaires();
   const avant = sessions.length;

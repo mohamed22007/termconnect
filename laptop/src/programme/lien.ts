@@ -152,6 +152,8 @@ export class Flux {
         this.suivant = Math.max(0, this.suivant - 1);
       }
     }
+    // Reçus par l'ancien tunnel, pas encore renvoyés par celui-ci : continuer après eux.
+    this.envoye = Math.max(this.envoye, this.confirme);
     if (this.source.isPaused() && this.ecrit - this.confirme < FENETRE) this.source.resume();
     this.pomper();
     this.voirFin();
