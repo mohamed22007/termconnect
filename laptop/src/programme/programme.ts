@@ -7,6 +7,8 @@ import { Appairage, empreinteSsh } from './appairage.ts';
 import { Rendezvous } from './rendezvous.ts';
 import { adresseDeSortie, internetRepond } from './reseau.ts';
 import { serveurs } from './serveurs.ts';
+import { creerSuivi } from './suivi.ts';
+import { actifs } from './telephones.ts';
 import { nettoyer } from './tunnel.ts';
 import { GardeVeille } from './veille.ts';
 
@@ -123,8 +125,7 @@ class Programme {
   }
 }
 
-/** `autres` : traitements des autres parties, par exemple « send » et « suivi » (suivi.ts). */
-export async function lancer(autres: Record<string, Traitement> = {}): Promise<void> {
+export async function lancer(): Promise<void> {
   // Un message d'erreur peut contenir une adresse : ne garder que son code et l'endroit du code.
   const plantage = (e: unknown) => {
     const { name, code, stack } = e as NodeJS.ErrnoException;
@@ -136,7 +137,7 @@ export async function lancer(autres: Record<string, Traitement> = {}): Promise<v
 
   mkdirSync(dirname(cheminSocket()), { recursive: true, mode: 0o700 });
   const p = new Programme();
-  await servir(cheminSocket(), { ...p.traitements, ...autres });
+  await servir(cheminSocket(), { ...p.traitements, ...creerSuivi(actifs) });
   process.on('SIGTERM', () => p.finir());
   process.on('SIGINT', () => p.finir());
 }

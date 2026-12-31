@@ -35,6 +35,7 @@ function lire(): Registre {
 
 export const idLaptop = () => lire().laptop;
 export const telephones = () => lirePrive<Registre>(chemin())?.telephones ?? [];
+export const actifs = () => telephones().filter((t) => t.revoque === null);
 
 function modifier(id: string, changement: Partial<Telephone>): void {
   const r = lire();

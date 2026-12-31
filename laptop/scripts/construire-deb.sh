@@ -32,9 +32,12 @@ for module in node-datachannel/package.json node-datachannel/LICENSE node-datach
 done
 chmod -R u=rwX,go=rX "$racine/usr/lib/termconnect/node_modules"
 install -m 755 systeme/reglage-ssh "$racine/usr/lib/termconnect/reglage-ssh"
+install -d -m 755 "$racine/usr/share" "$racine/usr/share/termconnect"
+install -m 644 systeme/terminal.bash systeme/tmux.conf "$racine/usr/share/termconnect/"
 install -m 755 systeme/prerm "$racine/DEBIAN/prerm"
+
 # Licences des bibliothèques livrées.
-install -d -m 755 "$racine/usr/share" "$racine/usr/share/doc" "$racine/usr/share/doc/termconnect"
+install -d -m 755 "$racine/usr/share/doc" "$racine/usr/share/doc/termconnect"
 node scripts/licences.mjs dist/contenu.json node-datachannel detect-libc > "$racine/usr/share/doc/termconnect/copyright"
 chmod 644 "$racine/usr/share/doc/termconnect/copyright"
 
@@ -43,7 +46,7 @@ Package: termconnect
 Version: $version
 Architecture: amd64
 Maintainer: mohamed22007 <mohamed22007@users.noreply.github.com>
-Depends: nodejs (>= 22), openssl
+Depends: nodejs (>= 22), openssl, tmux
 Section: net
 Priority: optional
 Homepage: https://github.com/mohamed22007/termconnect
