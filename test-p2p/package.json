@@ -8,9 +8,9 @@
   "scripts": {
     "dev": "vite",
     "check": "tsc",
-    "test": "node --test test/adresse.test.ts test/connexion.test.ts",
+    "test": "node --test test/adresse.test.ts test/connexion.test.ts test/essais.test.ts",
     "build": "tsc && vite build",
-    "test:e2e": "npm run build && node --test test/page.e2e.ts test/connexion.e2e.ts"
+    "test:e2e": "npm run build && node --test test/page.e2e.ts test/connexion.e2e.ts test/essais.e2e.ts"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",

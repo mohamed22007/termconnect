@@ -94,7 +94,7 @@ function session(options: Partial<Options>) {
 test('E01-REQ-08 : personne avec ce code', async () => {
   const connecteur = reseauMqtt()();
   const { s, etats } = session({
-    delais: { recherche: 60, repetition: 10 },
+    delais: { attente: 60, repetition: 10 },
     ouvrirRendezvous: (sec, sur) => Rendezvous.ouvrir(sec, sur, { connecteur }),
   });
   await s.demarrer('ABCDE-FGHJK');

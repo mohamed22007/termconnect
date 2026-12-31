@@ -52,16 +52,19 @@ button:focus-visible {
   overflow-wrap: anywhere;
 }
 
-#connexion {
+#connexion,
+#essais {
   margin-top: 2.5rem;
 }
 
 #connexion label {
   display: block;
+  margin-top: 1rem;
   margin-bottom: 0.5rem;
 }
 
-#connexion input {
+#connexion input,
+#connexion select {
   box-sizing: border-box;
   width: 100%;
   min-height: 3.25rem;
@@ -74,11 +77,12 @@ button:focus-visible {
   letter-spacing: 0.08em;
 }
 
-#connexion button {
+#connexion button,
+#essais button {
   margin-top: 0.75rem;
 }
 
-#connexion .secondaire {
+.secondaire {
   border: 2px solid #f3f6f4;
   background: transparent;
   color: #f3f6f4;
@@ -112,4 +116,40 @@ button:focus-visible {
 
 #cx-chiffre {
   overflow-wrap: anywhere;
+}
+
+#connexion option {
+  color: #0e2a30;
+}
+
+#es-bilan strong {
+  font-size: 1.375rem;
+}
+
+#es-bilan[data-verdict='reussi'] strong {
+  color: #5fd6a4;
+}
+
+#es-bilan[data-verdict='echoue'] strong {
+  color: #ff7a59;
+}
+
+.es-defile {
+  overflow-x: auto;
+}
+
+#essais table {
+  border-collapse: collapse;
+  font-size: 0.875rem;
+}
+
+#essais th,
+#essais td {
+  padding: 0.4rem 0.75rem 0.4rem 0;
+  text-align: left;
+  white-space: nowrap;
+}
+
+[hidden] {
+  display: none !important;
 }

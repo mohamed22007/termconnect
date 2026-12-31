@@ -29,8 +29,8 @@ export interface MessageTest {
 }
 
 type Signal =
-  | { v: 1; type: 'bonjour'; de: string }
-  | { v: 1; type: 'offre' | 'reponse'; de: string; pour: string; sdp: string };
+  | { v: 1; type: 'bonjour'; de: string; reseau?: string }
+  | { v: 1; type: 'offre' | 'reponse'; de: string; reseau?: string; pour: string; sdp: string };
 
 type Donnee =
   | { type: 'message'; id: string; texte: string }
@@ -40,6 +40,8 @@ type Donnee =
 
 export interface Options {
   iceServers: RTCIceServer[];
+  /** Nom du réseau de cet appareil, envoyé chiffré à l'autre. */
+  reseau?: string;
   surEtat: (etat: Etat) => void;
   surMessage: (message: MessageTest) => void;
   surEnvoiChiffre?: (donnees: Uint8Array) => void;
@@ -52,6 +54,9 @@ export interface Options {
 }
 
 export const DELAIS = {
+  /** Attente de l'autre appareil. */
+  attente: 30_000,
+  /** Échange des adresses, une fois l'autre appareil trouvé. */
   recherche: 30_000,
   connexion: 30_000,
   repetition: 2_000,
@@ -63,6 +68,7 @@ function estSignal(m: unknown): m is Signal {
   if (typeof m !== 'object' || m === null) return false;
   const s = m as Record<string, unknown>;
   if (s.v !== 1 || typeof s.de !== 'string') return false;
+  if (s.reseau !== undefined && typeof s.reseau !== 'string') return false;
   if (s.type === 'bonjour') return true;
   return (
     (s.type === 'offre' || s.type === 'reponse') &&
@@ -80,11 +86,15 @@ export class Session {
   private pair: RTCPeerConnection | null = null;
   private canal: RTCDataChannel | null = null;
   private autre: string | null = null;
+  private oublies = new Set<string>();
+  /** Nom du réseau donné par l'autre appareil. */
+  reseauAutre: string | null = null;
   private descriptionEnvoyee: Signal | null = null;
   private serveur = '';
   private echangeFini = false;
   private termine = false;
   private minuteurs = new Set<ReturnType<typeof setTimeout>>();
+  private minuteurRepetition: ReturnType<typeof setTimeout> | undefined;
   private minuteurCoupure: ReturnType<typeof setTimeout> | null = null;
   private envois = new Map<string, { debut: number; texte: string }>();
   private recus = new Map<string, string>();
@@ -101,9 +111,13 @@ export class Session {
     const enLigne = this.options.enLigne ?? (() => navigator.onLine);
     if (!enLigne()) return this.finir({ nom: 'pas-internet' });
     this.changer({ nom: 'recherche', serveurs: [] });
-    this.apres(this.delais.recherche, () => {
-      if (!this.echangeFini) this.finir({ nom: 'introuvable' });
-    });
+    const attendre = () =>
+      this.apres(this.delais.attente, () => {
+        if (this.autre)
+          attendre(); // un échange est en cours, avec son propre délai
+        else this.finir({ nom: 'introuvable' });
+      });
+    attendre();
     const secret = await (this.options.deriver ?? deriverSecret)(code);
     if (this.termine) return;
     try {
@@ -140,8 +154,37 @@ export class Session {
     if (this.etat.nom === 'recherche') {
       this.changer({ nom: 'recherche', serveurs: this.rdv.serveursActifs });
     }
-    void this.signaler(this.descriptionEnvoyee ?? { v: 1, type: 'bonjour', de: this.moi });
-    this.apres(this.delais.repetition, () => this.repeter());
+    if (this.descriptionEnvoyee) void this.signaler(this.descriptionEnvoyee);
+    else if (!this.autre) void this.signaler(this.bonjour());
+    clearTimeout(this.minuteurRepetition);
+    this.minuteurRepetition = setTimeout(() => this.repeter(), this.delais.repetition);
+  }
+
+  private bonjour(): Signal {
+    return { v: 1, type: 'bonjour', de: this.moi, reseau: this.options.reseau };
+  }
+
+  private choisir(message: Signal): void {
+    const id = message.de;
+    this.autre = id;
+    this.reseauAutre = message.reseau ?? null;
+    this.apres(this.delais.recherche, () => {
+      if (this.autre === id && !this.echangeFini) this.finir({ nom: 'introuvable' });
+    });
+  }
+
+  /** L'autre page a été rechargée pendant l'échange : on recommence avec la nouvelle. */
+  private oublierAutre(): void {
+    this.oublies.add(this.autre!);
+    this.autre = null;
+    this.descriptionEnvoyee = null;
+    const ancienne = this.pair;
+    this.pair = null;
+    this.canal = null;
+    ancienne?.close();
+    this.echangeFini = false;
+    this.changer({ nom: 'recherche', serveurs: this.rdv?.serveursActifs ?? [] });
+    this.repeter();
   }
 
   private async signaler(signal: Signal): Promise<void> {
@@ -151,16 +194,20 @@ export class Session {
   }
 
   private async recevoir({ message, serveur }: Recu): Promise<void> {
-    if (this.termine || !estSignal(message) || message.de === this.moi) return;
+    if (this.termine || this.etat.nom === 'connecte') return;
+    if (!estSignal(message) || message.de === this.moi || this.oublies.has(message.de)) return;
     if (message.type !== 'bonjour' && message.pour !== this.moi) return;
-    if (this.autre && message.de !== this.autre) return;
+    if (this.autre && message.de !== this.autre) this.oublierAutre();
 
+    let pair = this.pair;
     try {
       if (message.type === 'bonjour') {
         // Celui qui a le plus petit identifiant fait l'offre : pas de double offre.
-        if (this.autre || this.moi > message.de) return;
-        this.autre = message.de;
-        const pair = this.preparerPair();
+        if (this.autre) return;
+        // Réponse immédiate : dans un onglet caché, les répétitions sont ralenties.
+        if (this.moi > message.de) return await this.signaler(this.bonjour());
+        this.choisir(message);
+        pair = this.preparerPair();
         this.brancherCanal(pair.createDataChannel('test'));
         await this.decrire(pair, 'offre', message.de);
       } else if (message.type === 'offre') {
@@ -169,24 +216,27 @@ export class Session {
           if (this.descriptionEnvoyee) await this.signaler(this.descriptionEnvoyee);
           return;
         }
-        this.autre = message.de;
-        const pair = this.preparerPair();
+        this.choisir(message);
+        pair = this.preparerPair();
         pair.ondatachannel = (e) => this.brancherCanal(e.channel);
         // Les adresses de l'autre sont ajoutées après notre propre collecte : si la connexion
         // s'ouvre pendant la collecte, Chrome l'arrête et notre adresse publique manque.
         const { sansCandidats, candidats } = separerCandidats(message.sdp);
         await pair.setRemoteDescription({ type: 'offer', sdp: sansCandidats });
         await this.decrire(pair, 'reponse', message.de);
+        if (this.pair !== pair) return;
         for (const candidate of candidats) {
           await pair.addIceCandidate({ candidate, sdpMLineIndex: 0 });
         }
         this.adressesRecues(serveur);
-      } else if (this.pair?.signalingState === 'have-local-offer') {
-        await this.pair.setRemoteDescription({ type: 'answer', sdp: message.sdp });
+      } else if (pair?.signalingState === 'have-local-offer') {
+        this.reseauAutre = message.reseau ?? this.reseauAutre;
+        await pair.setRemoteDescription({ type: 'answer', sdp: message.sdp });
+        if (this.pair !== pair) return;
         this.adressesRecues(serveur);
       }
     } catch (erreur) {
-      if (this.termine) return;
+      if (this.termine || this.pair !== pair) return; // connexion déjà abandonnée
       console.error(erreur);
       this.finir({ nom: 'bloque' });
     }
@@ -196,7 +246,9 @@ export class Session {
     const creer = this.options.creerPair ?? ((c) => new RTCPeerConnection(c));
     const pair = creer({ iceServers: this.options.iceServers });
     this.pair = pair;
-    pair.onconnectionstatechange = () => this.surveiller(pair.connectionState);
+    pair.onconnectionstatechange = () => {
+      if (this.pair === pair) this.surveiller(pair.connectionState);
+    };
     return pair;
   }
 
@@ -207,8 +259,15 @@ export class Session {
   ): Promise<void> {
     await pair.setLocalDescription();
     await this.attendreCollecte(pair);
-    if (this.termine) return;
-    this.descriptionEnvoyee = { v: 1, type, de: this.moi, pour, sdp: pair.localDescription!.sdp };
+    if (this.termine || this.pair !== pair) return;
+    this.descriptionEnvoyee = {
+      v: 1,
+      type,
+      de: this.moi,
+      reseau: this.options.reseau,
+      pour,
+      sdp: pair.localDescription!.sdp,
+    };
     await this.signaler(this.descriptionEnvoyee);
   }
 
@@ -227,17 +286,20 @@ export class Session {
     this.echangeFini = true;
     this.serveur = serveur;
     if (this.etat.nom === 'recherche') this.changer({ nom: 'adresses-recues', serveur });
+    const pair = this.pair;
     this.apres(this.delais.connexion, () => {
-      if (this.etat.nom === 'adresses-recues') this.finir({ nom: 'bloque' });
+      if (this.pair === pair && this.etat.nom === 'adresses-recues') this.finir({ nom: 'bloque' });
     });
   }
 
   private brancherCanal(canal: RTCDataChannel): void {
     this.canal = canal;
-    canal.onopen = () => void this.ouvert();
+    canal.onopen = () => {
+      if (this.canal === canal) void this.ouvert();
+    };
     canal.onmessage = (e) => this.lire(String(e.data));
     canal.onclose = () => {
-      if (this.etat.nom === 'connecte') this.finir({ nom: 'perdue' });
+      if (this.canal === canal && this.etat.nom === 'connecte') this.finir({ nom: 'perdue' });
     };
     if (canal.readyState === 'open') void this.ouvert();
   }
@@ -246,8 +308,9 @@ export class Session {
     if (this.termine || this.etat.nom === 'connecte' || !this.pair) return;
     const locales = adressesPubliques(this.pair.localDescription?.sdp ?? '');
     const distantes = adressesPubliques(this.pair.remoteDescription?.sdp ?? '');
-    const utilisee = await familleUtilisee(this.pair);
-    if (this.termine) return;
+    const pair = this.pair;
+    const utilisee = await familleUtilisee(pair);
+    if (this.termine || this.pair !== pair) return;
     this.echangeFini = true;
     this.changer({
       nom: 'connecte',
@@ -322,6 +385,7 @@ export class Session {
   private nettoyer(): void {
     for (const m of this.minuteurs) clearTimeout(m);
     this.minuteurs.clear();
+    clearTimeout(this.minuteurRepetition);
     if (this.minuteurCoupure) clearTimeout(this.minuteurCoupure);
     this.rdv?.fermer();
     this.rdv = null;

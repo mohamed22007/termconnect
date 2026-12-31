@@ -27,11 +27,13 @@ export const connecterMqtt: Connecteur = (serveur, sujet, recevoir, delaiMs) =>
   new Promise((ok, echec) => {
     const client = mqtt.connect(serveur.url, {
       connectTimeout: delaiMs,
-      reconnectPeriod: 0,
+      reconnectPeriod: 2_000, // après une coupure ; un premier échec abandonne
       clean: true,
       clientId: `tc-${crypto.randomUUID()}`,
     });
+    let pret = false;
     const abandonner = (raison: Error) => {
+      if (pret) return; // le client se reconnecte et se réabonne seul
       clearTimeout(minuteur);
       client.end(true);
       echec(raison);
@@ -43,6 +45,8 @@ export const connecterMqtt: Connecteur = (serveur, sujet, recevoir, delaiMs) =>
     client.on('connect', () => {
       client.subscribe(sujet, { qos: 0 }, (erreur) => {
         if (erreur) return abandonner(erreur);
+        if (pret) return;
+        pret = true;
         clearTimeout(minuteur);
         ok({
           publier: (donnees) => {
