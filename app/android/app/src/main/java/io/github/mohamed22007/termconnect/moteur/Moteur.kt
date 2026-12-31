@@ -215,7 +215,9 @@ object Moteur {
                 override fun ajoute(secrets: Secrets) = finir(secrets, null)
                 override fun aVerifier(secrets: Secrets) = relier(secrets) { ok -> finir(secrets, if (ok) null else CodeErreur.laptop_injoignable) }
                 override fun erreur(code: CodeErreur) = finir(null, code)
-            }).also { it.demarrer() }
+            })
+            // Après l'affectation : sans réseau, l'échec arrive avant la fin de cet appel.
+            appairage?.demarrer()
         }
     }
 
