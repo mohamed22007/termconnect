@@ -95,8 +95,11 @@ export async function list(args: string[]): Promise<number> {
   }
 }
 
+/** Un dossier peut porter n'importe quel nom : ses caractères de contrôle ne doivent pas agir sur cet écran. */
+export const lisible = (texte: string) => texte.replace(/\p{Cc}/gu, '?');
+
 function tableau(terminaux: Terminal[]): void {
-  const lignes = [['NOM', 'DOSSIER', 'COMMANDE'], ...terminaux.map((t) => [t.nom, t.dossier, t.commande])];
+  const lignes = [['NOM', 'DOSSIER', 'COMMANDE'], ...terminaux.map((t) => [t.nom, t.dossier, t.commande].map(lisible))];
   const largeur = (i: number) => Math.max(...lignes.map((l) => l[i]!.length));
   for (const [nom, dossier, commande] of lignes) {
     console.log(`${nom!.padEnd(largeur(0))}  ${dossier!.padEnd(largeur(1))}  ${commande}`);
@@ -119,7 +122,7 @@ export function open(args: string[]): number {
   if (!voulu) {
     console.error('Terminal introuvable.');
     if (terminaux.length === 0) console.error('Aucun terminal ouvert.');
-    else console.error(`Terminaux ouverts : ${terminaux.map((t) => t.nom).join(', ')}`);
+    else console.error(`Terminaux ouverts : ${terminaux.map((t) => lisible(t.nom)).join(', ')}`);
     return 1;
   }
 

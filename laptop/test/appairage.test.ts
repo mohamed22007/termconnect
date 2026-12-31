@@ -142,6 +142,24 @@ test('coupure avant « enregistre » : rien n’est ajouté ; le même télépho
   assert.equal(telephones().length, avant + 1);
 });
 
+test('une offre avec deux empreintes ne prend pas la place du téléphone', async () => {
+  const p = await pair(null);
+  const certificat = await creerCertificat();
+  const vrai = apparier(p.texte, nouvelleCle(), { certificat });
+  vrai.catch(() => {});
+  while (!p.questions()) await new Promise((ok) => setTimeout(ok, 50));
+  // Quelqu'un a photographié le QR code : il lit l'offre du vrai téléphone et recopie son empreinte.
+  const autre = new Appels(rdv, lireQr(p.texte).secret);
+  const ecoute = (autre as unknown as { ecoute: { envoyer(m: { sdp?: string }): void } }).ecoute;
+  const envoyer = ecoute.envoyer;
+  const copie = `a=fingerprint:sha-256 ${certificat.empreinte.toString('hex').match(/../g)!.join(':')}\r\n`;
+  ecoute.envoyer = (m) =>
+    envoyer(m.sdp ? { ...m, sdp: m.sdp.replace(/(a=fingerprint:.*\r\n)([^]*)(m=application[^]*?a=mid:.*\r\n)/, `${copie}$2$3$1`) } : m);
+  await assert.rejects(autre.ouvrir('appairage', { delai: 4_000 }));
+  p.partir();
+  await assert.rejects(vrai, refus('non'));
+});
+
 test('mauvais certificat, mauvaise clé, canal « lien » avec un QR code : rien', async () => {
   const p = await pair(true);
   const faux = p.texte.replace(lireQr(p.texte).cert, randomBytes(32).toString('base64url'));
@@ -172,6 +190,16 @@ test('clés acceptées et noms nettoyés', () => {
   assert.equal(nomPropre(4), 'Téléphone');
 });
 
+test('accès impossible à écrire : le téléphone est refusé, rien ne reste, le programme continue', async () => {
+  process.env.HOME = mkdtempSync(join(tmpdir(), 'tc-'));
+  writeFileSync(join(process.env.HOME, '.ssh'), ''); // un fichier à la place du dossier
+  const p = await pair(true);
+  await assert.rejects(apparier(p.texte, nouvelleCle(), { delai: 10_000 }), refus('non'));
+  assert.equal(await p.a.fini, 'ecriture');
+  assert.deepEqual(telephones(), []);
+  process.env.HOME = maison;
+});
+
 test('authorized_keys : les autres lignes, les droits et un lien symbolique sont gardés', () => {
   const autre = join(mkdtempSync(join(tmpdir(), 'tc-')));
   process.env.HOME = autre;
@@ -190,5 +218,30 @@ test('authorized_keys : les autres lignes, les droits et un lien symbolique sont
   assert.equal(statSync(vrai).mode & 0o777, 0o640);
   assert.ok(lstatSync(join(autre, '.ssh/authorized_keys')).isSymbolicLink());
   assert.deepEqual(telephones().map((t) => Boolean(t.revoque)), [true, true]);
+  process.env.HOME = maison;
+});
+
+test('authorized_keys : un lien symbolique cassé n’est pas remplacé', () => {
+  process.env.HOME = mkdtempSync(join(tmpdir(), 'tc-'));
+  mkdirSync(join(process.env.HOME, '.ssh'));
+  const lien = join(process.env.HOME, '.ssh/authorized_keys');
+  symlinkSync('../absent/cles', lien);
+  assert.throws(() => ajouter({ id: 'un', nom: 'a', secret: 's' }, nouvelleCle()));
+  assert.ok(lstatSync(lien).isSymbolicLink());
+  assert.deepEqual(telephones(), []);
+  retirer('un');
+  process.env.HOME = maison;
+});
+
+test('authorized_keys : une ligne qui n’est pas en UTF-8 est gardée octet par octet', () => {
+  process.env.HOME = mkdtempSync(join(tmpdir(), 'tc-'));
+  mkdirSync(join(process.env.HOME, '.ssh'));
+  const fichier = join(process.env.HOME, '.ssh/authorized_keys');
+  const avant = Buffer.from('ssh-ed25519 BBBB moi@caf\xe9 \xc3\xa9\n', 'latin1');
+  writeFileSync(fichier, avant);
+  ajouter({ id: 'un', nom: 'a', secret: 's' }, nouvelleCle());
+  assert.ok(readFileSync(fichier).subarray(0, avant.length).equals(avant));
+  retirer('un');
+  assert.deepEqual(readFileSync(fichier), avant);
   process.env.HOME = maison;
 });

@@ -13,7 +13,12 @@ erreur() { echo "$*" >&2; exit 1; }
 installe() { [[ "$(dpkg-query -W -f='${db:Status-Status}' openssh-server 2>/dev/null)" == installed ]]; }
 oui_non() { if "$@" > /dev/null 2>&1; then echo oui; else echo non; fi; }
 ecoutes() { ss -Hltn 'sport = :22' | awk '{print $4}'; }
-ouvert_au_reseau() { ecoutes | grep -qvxE '127\.0\.0\.1:22|\[::1\]:22'; }
+# « ListenAddress 0.0.0.0:2222 » écrit ailleurs ouvre SSH au réseau sur un autre port que 22.
+autres_adresses() {
+  grep -hEis '^[[:space:]]*ListenAddress[[:space:]=]' /etc/ssh/sshd_config /etc/ssh/sshd_config.d/*.conf |
+    awk -F'[[:space:]=]+' '{ sub(/^[[:space:]]+/, ""); print $2 }' | grep -vxE '"?(127\.[0-9.]+|localhost|::1|\[::1\])(:[0-9]+)?"?'
+}
+ouvert_au_reseau() { ecoutes | grep -qvxE '127\.0\.0\.1:22|\[::1\]:22' || [[ -n "$(autres_adresses)" ]]; }
 repond() { [[ "$(timeout 5 bash -c 'exec 3<>/dev/tcp/127.0.0.1/22 && head -c4 <&3' 2>/dev/null)" == SSH- ]]; }
 ipv6_local() { [[ "$(cat /proc/sys/net/ipv6/conf/lo/disable_ipv6 2>/dev/null || echo 1)" == 0 ]]; }
 
@@ -25,7 +30,7 @@ contenu() {
 
 verifier() {
   if ouvert_au_reseau; then
-    echo "Le port SSH est encore ouvert au réseau : $(ecoutes | sort -u | paste -sd' ')" >&2
+    echo "SSH est encore ouvert au réseau : $({ ecoutes; autres_adresses; } | sort -u | paste -sd' ')" >&2
     return 1
   fi
   if ! repond; then

@@ -45,6 +45,7 @@ function afficher(texte: string, fin: number, sortie = process.stdout): () => vo
   tout();
   const minuteur = setInterval(() => sortie.write(`\r\x1b[K${reste()}`), 1000);
   sortie.on('resize', tout);
+  process.stdin.resume(); // ce qui est tapé maintenant est jeté : ce n'est pas la réponse à la question
   const quitter = () => {
     ranger();
     console.log("Annulé. Aucun téléphone n'a été ajouté.");
@@ -55,6 +56,7 @@ function afficher(texte: string, fin: number, sortie = process.stdout): () => vo
     process.off('SIGINT', quitter);
     clearInterval(minuteur);
     sortie.off('resize', tout);
+    process.stdin.pause();
     sortie.write('\x1b[2J\x1b[H'); // le code ne doit pas rester à l'écran
   };
   return ranger;
@@ -133,6 +135,7 @@ export async function pair(): Promise<number> {
       non: "Refusé. Ce téléphone n'a aucun accès.",
       delai: "Pas de réponse en 2 minutes : refusé. Ce téléphone n'a aucun accès.",
       echec: "Le téléphone n'a pas confirmé. Il n'est pas ajouté. Relancez « termconnect pair ».",
+      ecriture: "L'accès n'a pas pu être enregistré. Vérifiez la place sur le disque et les droits du dossier ~/.ssh.",
       remplace: 'Un nouveau QR code a été demandé ailleurs. Celui-ci ne marche plus.',
       annule: "\nAnnulé. Aucun téléphone n'a été ajouté.",
     };

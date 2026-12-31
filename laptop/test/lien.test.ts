@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer, type AddressInfo, type Server, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -113,6 +113,39 @@ test('flux : au plus 4 Mio non confirmés, doublons ignorés, trou refusé', asy
   f.detruire();
 });
 
+test('flux : un RECU plus loin que le renvoi en cours ne décale pas les octets', async () => {
+  const trames: { position: number; donnees: Buffer }[] = [];
+  let attente = 0;
+  const canal = () =>
+    ({ envoyer: (o: Buffer) => o[0] === 2 && trames.push({ position: Number(o.readBigUInt64BE(1)), donnees: o.subarray(9) }), enAttente: () => attente, surPlace() {} }) as unknown as Canal;
+  const source = new Duplex({ read() {}, write: (_o, _c, ok) => ok() });
+  const f = new Flux(source);
+  f.brancher(canal(), 0);
+  const tout = randomBytes(200_000);
+  source.push(tout);
+  await attendre(20);
+  // Le nouveau tunnel est plein. Pendant ce temps, l'ancien a livré plus que ce que BONJOUR disait.
+  attente = Infinity;
+  trames.length = 0;
+  const nouveau = canal();
+  f.brancher(nouveau, 0);
+  assert.equal(f.confirmer(100_000), true);
+  attente = 0;
+  nouveau.surPlace();
+  assert.equal(trames[0]!.position, 100_000);
+  assert.ok(Buffer.concat(trames.map((t) => t.donnees)).equals(tout.subarray(100_000)));
+  f.detruire();
+});
+
+test('flux : une source bloquée ne remplit pas la mémoire', () => {
+  const f = new Flux(new Duplex({ read() {}, write() {} })); // n'écrit jamais
+  const morceau = Buffer.alloc(16_000);
+  let position = 0;
+  while (position < 20 * 1024 * 1024 && f.recevoir(position, morceau)) position += morceau.length;
+  assert.ok(position > 4 * 1024 * 1024 + 64 * 1024 && position <= 8 * 1024 * 1024, String(position));
+  f.detruire();
+});
+
 test('coupures au hasard pendant un gros transfert dans les deux sens : octets identiques, une seule session', async () => {
   const p = appaires();
   const avant = sessions.length;
@@ -187,6 +220,43 @@ test('changement de réseau pendant un transfert : les RECU de l’ancien tunnel
   assert.ok(Buffer.concat(p.recus).equals(total));
   assert.equal(sessions.length, n);
   p.lien.arreter();
+});
+
+test('le plus grand tunnel gagne, même si un plus ancien parle après lui', async () => {
+  const p = appaires();
+  const appels = new Appels(rdvT, p.ajout.secret);
+  const lien = identifiant();
+  const ouvrir = async (tunnel: number) => {
+    const t = { ferme: false, canal: null as unknown as Canal };
+    t.canal = (await appels.ouvrir('lien', { fin: () => (t.ferme = true) })).canal;
+    t.canal.envoyer(encoder({ type: 1, json: { version: 1, telephone: p.ajout.telephone, lien, tunnel, mode: tunnel === 1 ? 'nouveau' : 'reprise', recu: 0 } }));
+    await attendre(200);
+    return t;
+  };
+  const reglage = encoder({ type: 6, json: { delai: 300 } });
+  const un = await ouvrir(1);
+  const deux = await ouvrir(2);
+  const trois = await ouvrir(3);
+  trois.canal.envoyer(reglage);
+  await jusque(() => un.ferme);
+  deux.canal.envoyer(reglage);
+  await jusque(() => deux.ferme || trois.ferme);
+  assert.deepEqual([deux.ferme, trois.ferme], [true, false]);
+  assert.equal(p.acces.etat()?.etat, 'connecte');
+  p.acces.finir('stop');
+});
+
+test('disque plein : la date de connexion ne peut pas être écrite, la connexion marche', async () => {
+  const avant = process.env.XDG_STATE_HOME;
+  const fichier = join(mkdtempSync(join(tmpdir(), 'tc-')), 'fichier');
+  writeFileSync(fichier, '');
+  process.env.XDG_STATE_HOME = fichier; // aucune écriture possible dessous
+  const p = appaires();
+  await p.lien.essayer(10_000);
+  assert.equal(p.acces.etat()?.etat, 'connecte');
+  p.acces.finir('stop');
+  assert.deepEqual(p.perdus, [p.ajout.telephone]);
+  process.env.XDG_STATE_HOME = avant;
 });
 
 test('revoke pendant qu’un tunnel attend BONJOUR : SSH n’est pas ouvert', async () => {

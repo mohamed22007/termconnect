@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { cheminPrive, ecrirePrive, lirePrive } from './prive.ts';
@@ -43,20 +43,35 @@ function modifier(id: string, changement: Partial<Telephone>): void {
   ecrirePrive(chemin(), r);
 }
 
-export const noterConnexion = (id: string) => modifier(id, { derniere: secondes() });
+/** Une simple date : un disque plein ne doit pas empêcher la connexion. */
+export function noterConnexion(id: string): void {
+  try {
+    modifier(id, { derniere: secondes() });
+  } catch {
+    // La date d'avant reste affichée.
+  }
+}
 
 export function ajouter(t: Pick<Telephone, 'id' | 'nom' | 'secret'>, cle: string): Telephone {
   const r = lire();
   const complet = { ...t, ajoute: secondes(), derniere: null, revoque: null };
   ecrirePrive(chemin(), { ...r, telephones: [...r.telephones, complet] });
-  modifierCles(t.id, cle);
+  try {
+    modifierCles(t.id, cle);
+  } catch (e) {
+    ecrirePrive(chemin(), r); // sans clé, ce téléphone n'est pas ajouté
+    throw e;
+  }
   return complet;
 }
 
 /** D'abord les fichiers : l'accès est retiré même si le programme est arrêté (AD-20). */
 export function retirer(id: string): void {
-  modifier(id, { revoque: secondes() });
-  modifierCles(id, null);
+  try {
+    modifier(id, { revoque: secondes() });
+  } finally {
+    modifierCles(id, null);
+  }
 }
 
 /** Vérifie et réécrit la clé : aucun autre texte ne peut entrer dans authorized_keys. */
@@ -76,10 +91,12 @@ function modifierCles(id: string, cle: string | null): void {
   let mode = 0o600;
   try {
     fichier = realpathSync(fichier); // un lien symbolique reste un lien
-    texte = readFileSync(fichier, 'utf8');
+    texte = readFileSync(fichier, 'latin1'); // chaque octet des autres lignes est gardé tel quel
     mode = statSync(fichier).mode & 0o777;
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
+    // Un lien vers un disque absent, par exemple : ne pas mettre un fichier à sa place.
+    if (cle && lstatSync(fichier, { throwIfNoEntry: false })) throw e;
   }
   let neuf = texte
     .split(/(?<=\n)/)
@@ -90,7 +107,7 @@ function modifierCles(id: string, cle: string | null): void {
     neuf += `restrict,pty,from="127.0.0.1,::1" ${cle} termconnect:${id}\n`;
   }
   if (neuf === texte) return;
-  writeFileSync(`${fichier}.termconnect`, neuf, { mode, flush: true });
+  writeFileSync(`${fichier}.termconnect`, neuf, { encoding: 'latin1', mode, flush: true });
   chmodSync(`${fichier}.termconnect`, mode);
   renameSync(`${fichier}.termconnect`, fichier);
 }

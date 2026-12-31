@@ -152,17 +152,20 @@ export class Flux {
         this.suivant = Math.max(0, this.suivant - 1);
       }
     }
+    // Reçus par l'ancien tunnel, pas encore renvoyés par celui-ci : continuer après eux.
+    this.envoye = Math.max(this.envoye, this.confirme);
     if (this.source.isPaused() && this.ecrit - this.confirme < FENETRE) this.source.resume();
     this.pomper();
     this.voirFin();
     return true;
   }
 
-  /** Faux s'il manque des octets avant ceux-ci. */
+  /** Faux s'il manque des octets avant ceux-ci, ou si l'autre côté ignore la limite (large : il peut la dépasser d'un morceau). */
   recevoir(position: number, donnees: Buffer): boolean {
     if (position > this.arrive) return false;
     const neufs = donnees.subarray(this.arrive - position); // le début est un doublon
     if (!neufs.length) return true;
+    if (this.arrive + neufs.length - this.consomme > 2 * FENETRE) return false;
     this.arrive += neufs.length;
     this.source.write(neufs, () => {
       this.consomme += neufs.length;

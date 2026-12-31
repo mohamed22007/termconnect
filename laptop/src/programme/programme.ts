@@ -58,8 +58,11 @@ class Programme {
     /** D'abord les fichiers, ensuite la connexion en cours. */
     revoke: async (demande, e) => {
       const id = String(demande.telephone);
-      retirer(id);
-      this.acces.get(id)?.retirer();
+      try {
+        retirer(id);
+      } finally {
+        this.acces.get(id)?.retirer(); // même si les fichiers n'ont pas pu être changés
+      }
       e.envoyer({ type: 'fait' });
     },
     /** Les accès au rendez-vous ont changé. */
@@ -77,6 +80,7 @@ class Programme {
 
   private ouvrir(): void {
     if (this.ouvert) return;
+    telephones(); // un fichier abîmé s'arrête ici, avant de se dire ouvert
     this.ouvert = true;
     writeFileSync(this.marque, '');
     this.accueillir();
@@ -164,7 +168,13 @@ export async function lancer(): Promise<void> {
   process.on('unhandledRejection', plantage);
 
   mkdirSync(dirname(cheminSocket()), { recursive: true, mode: 0o700 });
-  const p = new Programme();
+  let p: Programme;
+  try {
+    p = new Programme();
+  } catch (e) {
+    console.error((e as Error).message);
+    process.exit(1); // sinon les connexions déjà ouvertes le gardent en vie, sourd aux commandes
+  }
   await servir(cheminSocket(), { ...p.traitements, ...creerSuivi(actifs) });
   process.on('SIGTERM', () => void p.finir());
   process.on('SIGINT', () => void p.finir());

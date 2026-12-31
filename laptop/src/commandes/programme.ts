@@ -60,7 +60,10 @@ export const derniere = (s: number | null) => (s ? `dernière connexion le ${dat
 
 export async function start(): Promise<number> {
   if (!(await assurerProgramme())) return 1;
-  await demander({ type: 'ouvrir' });
+  if ((await demander({ type: 'ouvrir' }))?.type !== 'fait') {
+    console.error('Term Connect n\'a pas pu s\'ouvrir : un fichier de ~/.local/state/termconnect est peut-être abîmé.');
+    return 1;
+  }
   let etat = await lireEtat();
   for (let i = 0; i < 100 && etat?.rendezvous === 'attente'; i++) {
     await attendre(150);

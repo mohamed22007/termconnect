@@ -34,8 +34,12 @@ export async function creerCertificat(): Promise<Certificat> {
   };
 }
 
-/** Empreinte du certificat annoncée dans une description. WebRTC refuse ensuite tout autre certificat. */
+/**
+ * Empreinte du certificat annoncée dans une description. WebRTC refuse ensuite tout autre certificat.
+ * Une seule est permise, même répétée : avec deux, WebRTC pourrait vérifier celle que nous n'avons pas lue.
+ */
 export function empreinteSdp(sdp: string): string | null {
+  if (new Set(sdp.match(/.*fingerprint.*/gi)).size !== 1) return null;
   const e = /^a=fingerprint:sha-256 ((?:[0-9a-f]{2}:){31}[0-9a-f]{2})\s*$/im.exec(sdp);
   return e ? e[1]!.toLowerCase() : null;
 }
@@ -176,6 +180,8 @@ export class Tunnel {
     if (this.fini) return;
     this.fini = true;
     this.pc.close();
+    // Des messages déjà reçus attendent encore : un tunnel fermé ne doit plus rien dire.
+    if (this.canal) this.canal.surMessage = () => {};
     this.canal?.surFin();
     this.suites.fin();
   }
