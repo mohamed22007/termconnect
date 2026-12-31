@@ -11,6 +11,7 @@ racine=dist/paquet
 rm -rf dist
 npx --no-install esbuild src/cli.ts \
   --bundle --platform=node --target=node22 --format=cjs --external:node-datachannel \
+  --metafile=dist/contenu.json \
   --define:__VERSION__="\"$version\"" \
   --banner:js='#!/usr/bin/node' \
   --outfile=dist/termconnect.cjs
@@ -24,7 +25,7 @@ install -m 644 systeme/termconnect.service "$racine/usr/lib/systemd/user/termcon
 
 # WebRTC est une bibliothèque compilée : elle ne peut pas entrer dans le fichier unique.
 natif=@node-datachannel/linux-x64-gnu
-for module in node-datachannel/package.json node-datachannel/LICENSE node-datachannel/dist/esm/lib \
+for module in node-datachannel/package.json node-datachannel/LICENSE node-datachannel/dist/cjs/lib \
   detect-libc/package.json detect-libc/LICENSE detect-libc/lib "$natif"; do
   mkdir -p "$racine/usr/lib/termconnect/node_modules/$(dirname "$module")"
   cp -r "node_modules/$module" "$racine/usr/lib/termconnect/node_modules/$module"
@@ -32,6 +33,11 @@ done
 chmod -R u=rwX,go=rX "$racine/usr/lib/termconnect/node_modules"
 install -m 755 systeme/reglage-ssh "$racine/usr/lib/termconnect/reglage-ssh"
 install -m 755 systeme/prerm "$racine/DEBIAN/prerm"
+# Licences des bibliothèques livrées.
+install -d -m 755 "$racine/usr/share" "$racine/usr/share/doc" "$racine/usr/share/doc/termconnect"
+node scripts/licences.mjs dist/contenu.json node-datachannel detect-libc > "$racine/usr/share/doc/termconnect/copyright"
+chmod 644 "$racine/usr/share/doc/termconnect/copyright"
+
 cat > "$racine/DEBIAN/control" <<CONTROL
 Package: termconnect
 Version: $version
