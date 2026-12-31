@@ -1,19 +1,23 @@
 package io.github.mohamed22007.termconnect
 
 import android.Manifest
+import android.content.Intent
 import android.hardware.biometrics.BiometricPrompt
 import android.os.CancellationSignal
+import androidx.activity.result.ActivityResult
 import com.getcapacitor.JSObject
 import com.getcapacitor.PermissionState
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
+import com.getcapacitor.annotation.ActivityCallback
 import com.getcapacitor.annotation.CapacitorPlugin
 import com.getcapacitor.annotation.Permission
 import com.getcapacitor.annotation.PermissionCallback
 import io.github.mohamed22007.termconnect.moteur.CodeErreur
 import io.github.mohamed22007.termconnect.moteur.Erreur
 import io.github.mohamed22007.termconnect.moteur.Moteur
+import java.util.Base64
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import org.json.JSONObject
@@ -30,9 +34,6 @@ class MoteurPlugin : Plugin() {
         Moteur.preparer(context)
         Moteur.auditeur = { nom, o -> notifyListeners(nom, JSObject(o.toString())) }
     }
-
-    override fun handleOnStart() = Moteur.visible(true)
-    override fun handleOnStop() = Moteur.visible(false)
 
     private fun repondre(call: PluginCall, sur: Executor = bassin, action: () -> JSONObject?) = sur.execute {
         try {
@@ -112,5 +113,55 @@ class MoteurPlugin : Plugin() {
 
     @PluginMethod fun annulerAppairage(call: PluginCall) = repondre(call) { rien { Moteur.annulerAppairage() } }
     @PluginMethod fun deconnecter(call: PluginCall) = repondre(call) { rien { Moteur.deconnecter() } }
+
+    /** Un seul fil : l'ordre des touches est gardé. */
+    private val ecritures = Executors.newSingleThreadExecutor()
+
+    @PluginMethod fun terminaux(call: PluginCall) = repondre(call) { Moteur.terminaux() }
+    @PluginMethod fun creerTerminal(call: PluginCall) = repondre(call) { Moteur.creerTerminal() }
+    @PluginMethod fun fermerTerminal(call: PluginCall) =
+        repondre(call) { rien { Moteur.fermerTerminal(call.texte("id"), call.getBoolean("forcer") == true) } }
+
+    @PluginMethod fun ouvrirTerminal(call: PluginCall) = bassin.execute {
+        try {
+            val canal = Moteur.ouvrirTerminal(call.texte("id"), call.entier("colonnes"), call.entier("lignes"))
+            // L'écran connaît le canal avant la première sortie.
+            call.resolve(JSObject().put("canal", canal))
+            Moteur.demarrerCanal(canal)
+        } catch (e: Exception) {
+            refuser(call, e)
+        }
+    }
+
+    @PluginMethod fun ecrire(call: PluginCall) =
+        repondre(call, ecritures) { rien { Moteur.ecrire(call.texte("canal"), Base64.getDecoder().decode(call.texte("donnees"))) } }
+
+    @PluginMethod fun redimensionner(call: PluginCall) =
+        repondre(call, ecritures) { rien { Moteur.redimensionner(call.texte("canal"), call.entier("colonnes"), call.entier("lignes")) } }
+
+    @PluginMethod fun detacher(call: PluginCall) = repondre(call) { rien { Moteur.detacher(call.texte("canal")) } }
+
+    @PluginMethod fun lister(call: PluginCall) = repondre(call) { Moteur.lister(call.getString("chemin")) }
+    @PluginMethod fun telecharger(call: PluginCall) = repondre(call) { JSONObject().put("id", Moteur.telecharger(call.texte("chemin"))) }
+    @PluginMethod fun transferts(call: PluginCall) = repondre(call) { Moteur.transferts() }
+    @PluginMethod fun annulerTransfert(call: PluginCall) = repondre(call) { rien { Moteur.annulerTransfert(call.texte("id")) } }
+
+    @PluginMethod fun envoyer(call: PluginCall) = bassin.execute {
+        try {
+            Moteur.exigerConnecte()
+            val choix = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+            activity.runOnUiThread { startActivityForResult(call, choix, "fichierChoisi") }
+        } catch (e: Exception) {
+            refuser(call, e)
+        }
+    }
+
+    @ActivityCallback private fun fichierChoisi(call: PluginCall?, r: ActivityResult) {
+        val uri = r.data?.data
+        repondre(call ?: return) {
+            JSONObject().put("id", if (uri == null) JSONObject.NULL else Moteur.envoyer(call.texte("dossier"), uri))
+        }
+    }
+
     @PluginMethod fun reglerDelai(call: PluginCall) = repondre(call) { rien { Moteur.reglerDelai(call.entier("secondes")) } }
 }

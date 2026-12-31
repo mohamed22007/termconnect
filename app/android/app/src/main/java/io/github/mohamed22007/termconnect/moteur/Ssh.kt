@@ -10,6 +10,7 @@ import com.jcraft.jsch.Proxy
 import com.jcraft.jsch.Session
 import com.jcraft.jsch.SocketFactory
 import com.jcraft.jsch.UserInfo
+import java.io.InputStream
 import java.net.Socket
 
 /** Une session SSH dans le lien (AD-6). Chaque terminal, transfert et suivi est un canal de cette session. */
@@ -73,7 +74,7 @@ class Ssh(private val lien: Lien, private val secrets: Secrets, private val surF
     }
 
     fun executer(commande: String): String {
-        lateinit var sortie: java.io.InputStream
+        lateinit var sortie: InputStream
         val canal = ouvrir<ChannelExec>("exec") {
             it.setCommand(commande)
             sortie = it.inputStream
@@ -83,6 +84,27 @@ class Ssh(private val lien: Lien, private val secrets: Secrets, private val surF
         } finally {
             canal.disconnect()
         }
+    }
+
+    /** Lance une commande permanente et lit ses lignes jusqu'à la fin de la session. */
+    fun lignes(commande: String, surOuverture: (ChannelExec) -> Unit = {}, surLigne: (String) -> Unit) {
+        lateinit var sortie: InputStream
+        val canal = ouvrir<ChannelExec>("exec") {
+            it.setCommand(commande)
+            sortie = it.inputStream
+        }
+        try {
+            surOuverture(canal)
+            sortie.bufferedReader().forEachLine(surLigne)
+        } finally {
+            canal.disconnect()
+        }
+    }
+
+    /** Un canal vient de se fermer : est-ce toute la session ? JSch ferme les canaux un peu avant de le dire. */
+    fun meurt(): Boolean {
+        repeat(20) { if (!vivante) return true else Thread.sleep(50) }
+        return false
     }
 
     fun sftp(): ChannelSftp = ouvrir("sftp")

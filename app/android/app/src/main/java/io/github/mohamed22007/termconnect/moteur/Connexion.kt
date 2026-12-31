@@ -191,6 +191,15 @@ class Connexion(
         @Suppress("UNREACHABLE_CODE") null
     }
 
+    /** Relance un travail permanent dans chaque nouvelle session, jusqu'à la fin de la connexion. */
+    fun pourChaqueSession(travail: (Ssh) -> Unit) {
+        while (true) {
+            val ssh = attendreSsh() ?: return
+            runCatching { travail(ssh) }
+            Thread.sleep(1000)
+        }
+    }
+
     private fun finir(code: CodeErreur?) {
         if (fini) return
         synchronized(attente) { fini = true }

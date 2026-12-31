@@ -1,7 +1,11 @@
 package io.github.mohamed22007.termconnect.moteur
 
 import android.annotation.SuppressLint
+import android.app.Activity
+import android.app.Application
 import android.content.Context
+import android.net.Uri
+import android.os.Bundle
 import android.os.SystemClock
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
@@ -31,6 +35,13 @@ object Moteur {
     private var erreur: CodeErreur? = null
     private var connexion: Connexion? = null
     private var appairage: Appairage? = null
+    private var terminaux: Terminaux? = null
+    private var suivi: Suivi? = null
+    private lateinit var fichiers: Fichiers
+    /** Dernière activité d'un terminal ou d'un transfert, pour la déconnexion automatique. */
+    @Volatile private var activite = 0L
+    /** App balayée pendant un transfert : couper à la fin. */
+    private var couperApresTransferts = false
 
     /** null : app visible. */
     private var cacheeDepuis: Long? = null
@@ -46,6 +57,9 @@ object Moteur {
         this.contexte = contexte.applicationContext
         coffre = Coffre(this.contexte)
         reseau = Reseau(this.contexte)
+        fichiers = Fichiers(this.contexte, ::emettre) { fil.execute { apresTransfert() } }
+        bassin.execute { fichiers.nettoyer() }
+        surveillerEcrans()
     }
 
     private fun <T> surFil(action: () -> T): T = try {
@@ -116,14 +130,30 @@ object Moteur {
     fun toutEffacer() = surFil {
         couper()
         coffre.toutEffacer()
+        fichiers.toutOublier()
         ouvert = false
         erreur = null
         annoncerEtat()
     }
 
-    fun visible(oui: Boolean) = fil.execute {
+    /** Le scanner de QR code est un autre écran de l'app : passer de l'un à l'autre ne la cache pas. */
+    private fun surveillerEcrans() {
+        var ecrans = 0
+        (contexte as Application).registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
+            override fun onActivityStarted(a: Activity) { if (ecrans++ == 0) visible(true) }
+            override fun onActivityStopped(a: Activity) { if (--ecrans == 0) visible(false) }
+            override fun onActivityCreated(a: Activity, etat: Bundle?) {}
+            override fun onActivityResumed(a: Activity) {}
+            override fun onActivityPaused(a: Activity) {}
+            override fun onActivitySaveInstanceState(a: Activity, etat: Bundle) {}
+            override fun onActivityDestroyed(a: Activity) {}
+        })
+    }
+
+    private fun visible(oui: Boolean) = fil.execute {
         verrouillage?.cancel(false)
         if (oui) {
+            couperApresTransferts = false
             verifierVerrou()
             cacheeDepuis = null
         } else {
@@ -137,8 +167,19 @@ object Moteur {
         val depuis = cacheeDepuis ?: return
         if (!ouvert || SystemClock.elapsedRealtime() - depuis < VERROU_MS) return
         ouvert = false
+        activite = SystemClock.elapsedRealtime()
         annoncerEtat()
         rangerCles()
+        surveillerInactivite()
+    }
+
+    /** Verrouillée depuis 30 minutes, sans transfert ni activité de terminal : les clés ne restent pas en mémoire. */
+    private fun surveillerInactivite() {
+        if (ouvert || connexion == null) return
+        if (fichiers.enCours) activite = SystemClock.elapsedRealtime()
+        val reste = activite + INACTIVITE_MS - SystemClock.elapsedRealtime()
+        if (reste <= 0) return couper()
+        fil.schedule({ surveillerInactivite() }, minOf(reste, 60_000), TimeUnit.MILLISECONDS)
     }
 
     /** App verrouillée et plus aucune connexion : les clés quittent la mémoire (AD-7). */
@@ -197,13 +238,17 @@ object Moteur {
     private fun relier(secrets: Secrets, premiere: ((Boolean) -> Unit)? = null) {
         var attendue = premiere
         service(true)
-        connexion = Connexion(contexte, fil, bassin, reseau, secrets, coffre.delai, object : Connexion.Suite {
+        val telephone = secrets.telephone
+        val neuve = Connexion(contexte, fil, bassin, reseau, secrets, coffre.delai, object : Connexion.Suite {
             override fun etat(etat: String) {
+                if (etat == "connecte" && terminaux == null) ouvrirOutils(connexion!!, telephone)
                 changerLien(etat)
                 if (etat == "connecte") attendue?.let { attendue = null; it(true) }
             }
             override fun fini(code: CodeErreur?) {
                 connexion = null
+                terminaux = null
+                suivi = null
                 secrets.effacer()
                 service(false)
                 if (code == CodeErreur.acces_retire) coffre.oublierAppairage()
@@ -211,7 +256,17 @@ object Moteur {
                 attendue?.let { attendue = null; it(false) }
                 rangerCles()
             }
-        }).also { it.demarrer() }
+        })
+        connexion = neuve
+        neuve.demarrer()
+    }
+
+    private fun ouvrirOutils(connexion: Connexion, telephone: String) {
+        terminaux = Terminaux(connexion, bassin, ::emettre) { activite = SystemClock.elapsedRealtime() }.also { it.demarrer() }
+        lateinit var neuf: Suivi
+        neuf = Suivi(connexion, telephone, bassin) { fichiers.surSuivi(connexion, neuf, it) }
+        suivi = neuf
+        neuf.demarrer()
     }
 
     fun deconnecter() = fil.execute { couper() }
@@ -235,7 +290,70 @@ object Moteur {
         }
     }
 
-    fun tacheRetiree() = deconnecter()
+    /** App balayée hors des apps récentes. */
+    fun tacheRetiree() = fil.execute { if (fichiers.enCours) couperApresTransferts = true else couper() }
+
+    private fun apresTransfert() {
+        activite = SystemClock.elapsedRealtime()
+        if (couperApresTransferts && !fichiers.enCours) couper()
+    }
+
+    // Terminaux et fichiers
+
+    private class Outils(val connexion: Connexion, val ssh: Ssh, val terminaux: Terminaux, val suivi: Suivi)
+
+    /** Refusé si l'app est verrouillée ou si rien n'est connecté. */
+    private fun outils(verrouIgnore: Boolean = false): Outils {
+        if (!verrouIgnore) exigerOuvert()
+        val c = surFil { connexion.takeIf { lien == "connecte" } } ?: throw Erreur(CodeErreur.non_connecte)
+        val ssh = c.attendreSsh() ?: throw Erreur(CodeErreur.non_connecte)
+        return surFil { Outils(c, ssh, terminaux ?: throw Erreur(CodeErreur.non_connecte), suivi!!) }
+    }
+
+    /** Une coupure définitive pendant l'action devient « non connecté ». */
+    private fun <T> avecOutils(verrouIgnore: Boolean = false, action: (Outils) -> T): T {
+        val o = outils(verrouIgnore)
+        try {
+            return action(o)
+        } catch (e: Erreur) {
+            throw e
+        } catch (e: Exception) {
+            throw if (o.ssh.vivante) e else Erreur(CodeErreur.non_connecte)
+        }
+    }
+
+    fun terminaux() = avecOutils { it.terminaux.lister() }
+    fun creerTerminal() = avecOutils { it.terminaux.creer(it.ssh) }
+    fun fermerTerminal(id: String, forcer: Boolean) = avecOutils { it.terminaux.fermer(it.ssh, id, forcer) }
+    fun ouvrirTerminal(id: String, colonnes: Int, lignes: Int) = avecOutils { it.terminaux.ouvrir(id, colonnes, lignes) }
+
+    /** Une coupure en cours n'empêche pas d'écrire : le lien garde les octets. */
+    private fun terminauxOuverts(): Terminaux {
+        exigerOuvert()
+        return surFil { terminaux } ?: throw Erreur(CodeErreur.non_connecte)
+    }
+
+    fun demarrerCanal(canal: String) = surFil { terminaux }?.demarrerCanal(canal)
+    fun ecrire(canal: String, octets: ByteArray) = terminauxOuverts().ecrire(canal, octets)
+    fun redimensionner(canal: String, colonnes: Int, lignes: Int) = terminauxOuverts().redimensionner(canal, colonnes, lignes)
+    fun detacher(canal: String) = surFil { terminaux }?.detacher(canal)
+
+    fun lister(chemin: String?) = avecOutils { fichiers.lister(it.ssh, chemin) }
+    fun telecharger(chemin: String) = avecOutils { fichiers.telecharger(it.connexion, it.ssh, it.suivi, chemin) }
+    fun exigerConnecte() { outils() }
+
+    /** Demandé app ouverte. L'app a pu se verrouiller pendant le choix du fichier : l'envoi part quand même. */
+    fun envoyer(dossier: String, uri: Uri) = avecOutils(verrouIgnore = true) { fichiers.envoyer(it.connexion, it.ssh, it.suivi, dossier, uri) }
+
+    fun transferts(): JSONObject {
+        exigerOuvert()
+        return fichiers.liste()
+    }
+
+    fun annulerTransfert(id: String) {
+        exigerOuvert()
+        fichiers.annuler(id)
+    }
 
     private fun service(voulu: Boolean) {
         if (voulu == serviceVoulu) return
@@ -249,4 +367,5 @@ object Moteur {
     }
 
     private const val VERROU_MS = 60_000L
+    private const val INACTIVITE_MS = 30 * 60_000L
 }
