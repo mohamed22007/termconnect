@@ -1,3 +1,4 @@
+import { send, suivi } from './commandes/send.ts';
 import { setup } from './commandes/setup.ts';
 import { attacherId, fermer, list, nouveau, open } from './commandes/terminaux.ts';
 import { outils } from './systeme.ts';
@@ -13,6 +14,7 @@ Commandes :
   setup            prépare ce laptop, en demandant votre accord pour chaque réglage
   list             montre les terminaux partagés
   open <nom>       ouvre ici un terminal partagé
+  send <fichier>   envoie un fichier au téléphone
 
 Options :
   --version, -v    affiche le numéro de version
@@ -22,9 +24,11 @@ Options :
 const COMMANDES: Record<string, (args: string[]) => number | Promise<number>> = {
   list,
   open,
+  send: async (a) => process.exit(await send(a, outils())),
   _nouveau: nouveau,
   _attacher: attacherId,
   _fermer: fermer,
+  _suivi: suivi,
 };
 
 const args = process.argv.slice(2);
