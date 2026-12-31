@@ -29,12 +29,20 @@ android {
     }
 }
 
+// Les tests lisent les mêmes exemples que ceux du laptop.
+tasks.withType(Test).configureEach {
+    systemProperty 'exemples', rootProject.file('../../protocole/exemples').path
+    inputs.dir rootProject.file('../../protocole/exemples')
+}
+
 dependencies {
     implementation fileTree(include: ['*.jar'], dir: 'libs')
     implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation project(':capacitor-android')
+    testImplementation "junit:junit:$junitVersion"
+    testImplementation "org.json:json:20261213"
 }
 
 apply from: 'capacitor.build.gradle'
