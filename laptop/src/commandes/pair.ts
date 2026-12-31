@@ -133,6 +133,7 @@ export async function pair(): Promise<number> {
       non: "Refusé. Ce téléphone n'a aucun accès.",
       delai: "Pas de réponse en 2 minutes : refusé. Ce téléphone n'a aucun accès.",
       echec: "Le téléphone n'a pas confirmé. Il n'est pas ajouté. Relancez « termconnect pair ».",
+      ecriture: "L'accès n'a pas pu être enregistré. Vérifiez la place sur le disque et les droits du dossier ~/.ssh.",
       remplace: 'Un nouveau QR code a été demandé ailleurs. Celui-ci ne marche plus.',
       annule: "\nAnnulé. Aucun téléphone n'a été ajouté.",
     };

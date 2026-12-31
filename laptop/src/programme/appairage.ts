@@ -12,7 +12,7 @@ import { creerCertificat, type Canal, type Certificat, type Tunnel } from './tun
 
 export const DELAIS = { code: 300, question: 120, enregistre: 30, memoire: 600 };
 
-export type Resultat = 'ajoute' | 'non' | 'delai' | 'expire' | 'remplace' | 'echec' | 'annule';
+export type Resultat = 'ajoute' | 'non' | 'delai' | 'expire' | 'remplace' | 'echec' | 'ecriture' | 'annule';
 
 /** Empreinte de la clé SSH de ce laptop, comme `ssh-keygen -l`. */
 export function empreinteSsh(fichier = '/etc/ssh/ssh_host_ed25519_key.pub'): Buffer {
@@ -138,7 +138,11 @@ export class Appairage {
   private activer(): void {
     if (this.resultat) return;
     const { telephone: id, secret } = this.accord!;
-    this.telephone = ajouter({ id, secret, nom: this.demande!.nom }, this.demande!.cle);
+    try {
+      this.telephone = ajouter({ id, secret, nom: this.demande!.nom }, this.demande!.cle);
+    } catch {
+      return this.terminer('ecriture');
+    }
     this.terminer('ajoute');
   }
 

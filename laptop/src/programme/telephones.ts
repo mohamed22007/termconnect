@@ -56,14 +56,22 @@ export function ajouter(t: Pick<Telephone, 'id' | 'nom' | 'secret'>, cle: string
   const r = lire();
   const complet = { ...t, ajoute: secondes(), derniere: null, revoque: null };
   ecrirePrive(chemin(), { ...r, telephones: [...r.telephones, complet] });
-  modifierCles(t.id, cle);
+  try {
+    modifierCles(t.id, cle);
+  } catch (e) {
+    ecrirePrive(chemin(), r); // sans clé, ce téléphone n'est pas ajouté
+    throw e;
+  }
   return complet;
 }
 
 /** D'abord les fichiers : l'accès est retiré même si le programme est arrêté (AD-20). */
 export function retirer(id: string): void {
-  modifier(id, { revoque: secondes() });
-  modifierCles(id, null);
+  try {
+    modifier(id, { revoque: secondes() });
+  } finally {
+    modifierCles(id, null);
+  }
 }
 
 /** Vérifie et réécrit la clé : aucun autre texte ne peut entrer dans authorized_keys. */

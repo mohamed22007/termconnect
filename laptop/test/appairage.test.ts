@@ -190,6 +190,16 @@ test('clés acceptées et noms nettoyés', () => {
   assert.equal(nomPropre(4), 'Téléphone');
 });
 
+test('accès impossible à écrire : le téléphone est refusé, rien ne reste, le programme continue', async () => {
+  process.env.HOME = mkdtempSync(join(tmpdir(), 'tc-'));
+  writeFileSync(join(process.env.HOME, '.ssh'), ''); // un fichier à la place du dossier
+  const p = await pair(true);
+  await assert.rejects(apparier(p.texte, nouvelleCle(), { delai: 10_000 }), refus('non'));
+  assert.equal(await p.a.fini, 'ecriture');
+  assert.deepEqual(telephones(), []);
+  process.env.HOME = maison;
+});
+
 test('authorized_keys : les autres lignes, les droits et un lien symbolique sont gardés', () => {
   const autre = join(mkdtempSync(join(tmpdir(), 'tc-')));
   process.env.HOME = autre;
