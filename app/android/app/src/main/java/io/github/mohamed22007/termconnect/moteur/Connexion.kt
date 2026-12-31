@@ -138,8 +138,10 @@ class Connexion(
     private fun recommencer() {
         if (!dejaConnecte) return finir(CodeErreur.laptop_injoignable)
         if (limite == null) {
-            val ecoule = if (lien?.connecte == true) 0 else SystemClock.elapsedRealtime() - coupeDepuis
-            limite = fil.schedule({ finir(dernierEchec) }, delai * 1000L - ecoule, TimeUnit.MILLISECONDS)
+            // Le laptop a pu oublier le lien avant que la coupure soit vue ici.
+            if (relie) coupeDepuis = SystemClock.elapsedRealtime()
+            val reste = coupeDepuis + delai * 1000L - SystemClock.elapsedRealtime()
+            limite = fil.schedule({ finir(dernierEchec) }, reste, TimeUnit.MILLISECONDS)
         }
         lien?.fermer("utilisateur")
         lien = null
