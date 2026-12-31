@@ -82,11 +82,19 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - name: Compiler la page
+      - name: Tester et compiler la page
         working-directory: app
         run: |
           npm ci
+          npm test
           npm run build
+      - name: Installer sshd, pour les essais SSH de l'app
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y openssh-server
+      - name: Tester l'app
+        working-directory: app/android
+        run: ./gradlew --no-daemon testDebugUnitTest
       - name: Compiler l'APK, sans le signer
         working-directory: app/android
         run: ./gradlew --no-daemon assembleRelease
