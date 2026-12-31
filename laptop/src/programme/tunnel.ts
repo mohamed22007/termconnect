@@ -180,6 +180,8 @@ export class Tunnel {
     if (this.fini) return;
     this.fini = true;
     this.pc.close();
+    // Des messages déjà reçus attendent encore : un tunnel fermé ne doit plus rien dire.
+    if (this.canal) this.canal.surMessage = () => {};
     this.canal?.surFin();
     this.suites.fin();
   }
