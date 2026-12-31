@@ -171,6 +171,7 @@ object Moteur {
         if (!ouvert || SystemClock.elapsedRealtime() - depuis < VERROU_MS) return
         ouvert = false
         activite = SystemClock.elapsedRealtime()
+        terminaux?.detacherTout()
         annoncerEtat()
         rangerCles()
         surveillerInactivite()
@@ -343,7 +344,8 @@ object Moteur {
         return surFil { terminaux } ?: throw Erreur(CodeErreur.non_connecte)
     }
 
-    fun demarrerCanal(canal: String) = surFil { terminaux }?.demarrerCanal(canal)
+    /** L'app a pu se verrouiller pendant l'ouverture. */
+    fun demarrerCanal(canal: String) = surFil { if (ouvert) terminaux?.demarrerCanal(canal) else terminaux?.detacher(canal) }
     fun ecrire(canal: String, octets: ByteArray) = terminauxOuverts().ecrire(canal, octets)
     fun redimensionner(canal: String, colonnes: Int, lignes: Int) = terminauxOuverts().redimensionner(canal, colonnes, lignes)
     fun detacher(canal: String) = surFil { terminaux }?.detacher(canal)

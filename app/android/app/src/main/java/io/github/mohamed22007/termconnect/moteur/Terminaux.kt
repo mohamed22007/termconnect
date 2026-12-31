@@ -72,6 +72,9 @@ class Terminaux(
         canaux.remove(canal)?.detacher()
     }
 
+    /** App verrouillée : la page ne reçoit plus rien. tmux réaffiche tout à la prochaine ouverture. */
+    fun detacherTout() = canaux.keys.forEach { detacher(it) }
+
     private fun trouver(canal: String) = canaux[canal] ?: throw Erreur(CodeErreur.terminal_ferme)
 
     private inner class Canal(val id: String, val terminal: String, var colonnes: Int, var lignes: Int) {
@@ -144,7 +147,8 @@ class Terminaux(
 
         fun detacher() {
             detache = true
-            exec?.disconnect()
+            // Prévenir le laptop peut attendre, pendant une coupure.
+            bassin.execute { exec?.disconnect() }
         }
     }
 }
