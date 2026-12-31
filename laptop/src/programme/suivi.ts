@@ -66,7 +66,7 @@ export function creerSuivi(telephones?: () => Telephone[]): Record<string, Trait
       let telephone = liste[0]?.id ?? null;
       if (telephones && !telephone) return e.envoyer({ type: 'erreur', raison: 'aucun_telephone' });
       if (liste.length > 1) {
-        e.envoyer({ type: 'choix', telephones: liste });
+        e.envoyer({ type: 'choix', telephones: liste.map(({ id, nom }) => ({ id, nom })) }); // rien d'autre : ni secret, ni date
         const choix = await e.recus[Symbol.asyncIterator]().next();
         if (choix.done) return;
         telephone = String(choix.value.telephone);

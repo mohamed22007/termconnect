@@ -110,11 +110,12 @@ test('une commande tuée sans avoir lu ses messages annule aussi l’envoi', asy
 });
 
 test('plusieurs téléphones : la commande choisit ; aucun : erreur ; inconnu : refusé', async () => {
-  const liste = [{ id: 'A', nom: 'Pixel' }, { id: 'B', nom: 'Galaxy' }];
+  const attendus = [{ id: 'A', nom: 'Pixel' }, { id: 'B', nom: 'Galaxy' }];
+  const liste = attendus.map((t) => ({ ...t, secret: 'x' }));
   const p = await programme(liste);
   const [a, b] = [await p.tel('A'), await p.tel('B')];
   const s = await p.ouvrir(PHOTO);
-  assert.deepEqual(await s.lire(), { type: 'choix', telephones: liste });
+  assert.deepEqual(await s.lire(), { type: 'choix', telephones: attendus });
   s.envoyer({ type: 'telephone', telephone: 'B' });
   const f = (await b.lire())!;
   await rien(a);
