@@ -176,6 +176,7 @@ export class Tunnel {
     if (this.fini) return;
     this.fini = true;
     this.pc.close();
+    this.canal?.surFin();
     this.suites.fin();
   }
 

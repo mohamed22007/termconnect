@@ -1,11 +1,16 @@
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { join } from 'node:path';
+import { createInterface } from 'node:readline';
 import { nettoyer } from '../src/programme/tunnel.ts';
-import { apparier, cleSsh, garder } from './faux-telephone.ts';
+import { apparier, cleSsh, connecterRdv, garder, LienTelephone, relire } from './faux-telephone.ts';
 
 /**
  * Le faux téléphone en ligne de commande. <dossier> garde sa clé et son appairage.
  *   telephone.ts appairer <dossier> [nom] < texte-du-qr-code
+ *   telephone.ts connecter <dossier> <port> [délai]   chaque connexion à 127.0.0.1:<port> devient un lien :
+ *       ssh -p <port> -i <dossier>/cle <utilisateur>@127.0.0.1
+ *     Sur l'entrée standard : « couper » ferme le tunnel, « changer » en ouvre un autre sans couper.
  */
 const [action, dossier, ...reste] = process.argv.slice(2);
 if (!dossier) throw new Error('Usage : telephone.ts appairer <dossier>');
@@ -19,6 +24,27 @@ async function agir(): Promise<void> {
     const a = await apparier(texte, cleSsh(join(dossier, 'cle')), { nom: reste[0], surCode, delai: 60_000 });
     garder(fichier, a);
     console.log(`Laptop ajouté : ${a.laptop}`);
+  } else if (action === 'connecter') {
+    const ajout = relire(fichier);
+    const rdv = await connecterRdv(ajout.rdv);
+    let lien: LienTelephone | null = null;
+    const serveur = createServer((s) => {
+      const l = (lien = new LienTelephone(rdv, ajout, s, Number(reste[1] ?? 300)));
+      l.essayer().then(
+        () => console.log('Connecté'),
+        (e: Error) => {
+          console.log(`Échec : ${e.message}`);
+          s.destroy();
+        },
+      );
+      void l.fini.then((r) => console.log(`Fin : ${r} (tunnels : ${l.tunnels}, octets renvoyés : ${l.flux.renvoyes})`));
+    });
+    serveur.listen(Number(reste[0]), '127.0.0.1', () => console.log('Prêt'));
+    for await (const ligne of createInterface({ input: process.stdin })) {
+      if (ligne === 'couper') lien!.actif?.tunnel.fermer();
+      else if (ligne === 'changer') void lien!.reprendre();
+    }
+    await new Promise(() => {}); // jusqu'à Ctrl-C
   } else throw new Error(`Action inconnue : ${action}`);
 }
 

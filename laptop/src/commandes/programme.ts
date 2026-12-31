@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { setTimeout as attendre } from 'node:timers/promises';
 import { cheminReglages, lireVeille } from '../reglages.ts';
 import { appeler, type Message } from '../programme/api.ts';
+import type { EtatTelephone } from '../programme/acces.ts';
 import { actifs } from '../programme/telephones.ts';
 import type { EtatRdv } from '../programme/programme.ts';
 
@@ -10,6 +11,7 @@ const SERVICE = 'termconnect.service';
 export interface Etat {
   ouvert: boolean;
   rendezvous: EtatRdv;
+  telephones: EtatTelephone[];
 }
 
 const systemctl = (...args: string[]) => spawnSync('systemctl', ['--user', ...args], { encoding: 'utf8' }).status === 0;
@@ -47,9 +49,10 @@ export async function assurerProgramme(): Promise<boolean> {
 }
 
 export function phrase(e: Etat): string {
+  if (e.telephones.some((t) => t.etat === 'connecte')) return 'Connecté';
   if (e.rendezvous === 'pas_internet') return "Pas d'Internet, nouvel essai en cours";
   if (e.rendezvous === 'panne') return 'Service de rendez-vous en panne, nouvel essai en cours';
-  return 'En attente';
+  return e.telephones.length ? 'Connexion coupée, reconnexion en cours' : 'En attente';
 }
 
 export const date = (s: number) => new Date(s * 1000).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' });
@@ -85,6 +88,10 @@ export async function status(): Promise<number> {
   console.log(etat?.ouvert ? phrase(etat) : 'Arrêté');
   const ajoutes = actifs();
   if (!ajoutes.length) console.log('Aucun téléphone ajouté. Pour en ajouter un : termconnect pair');
-  for (const t of ajoutes) console.log(`- ${t.nom} : ${derniere(t.derniere)}`);
+  for (const t of ajoutes) {
+    const lien = etat?.telephones.find((l) => l.id === t.id);
+    const etats = { connecte: 'connecté', reconnexion: 'reconnexion en cours, connecté' };
+    console.log(`- ${t.nom} : ${lien ? `${etats[lien.etat]} depuis le ${date(lien.depuis)}` : derniere(t.derniere)}`);
+  }
   return 0;
 }

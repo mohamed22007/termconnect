@@ -9,7 +9,7 @@ import { Appairage, DELAIS, nomPropre } from '../src/programme/appairage.ts';
 import { Rendezvous } from '../src/programme/rendezvous.ts';
 import { ajouter, cleValide, retirer, telephones } from '../src/programme/telephones.ts';
 import { creerCertificat, nettoyer } from '../src/programme/tunnel.ts';
-import { apparier, connecterRdv, lireQr, ouvrirTunnel, Refus } from './faux-telephone.ts';
+import { Appels, apparier, connecterRdv, lireQr, Refus } from './faux-telephone.ts';
 import { serveurMqtt } from './serveur-mqtt.ts';
 
 // Tout se passe dans un dossier temporaire : jamais dans le vrai ~/.ssh.
@@ -131,7 +131,7 @@ test('coupure avant « enregistre » : rien n’est ajouté ; le même télépho
   const qr = lireQr(q.texte);
   const r = await connecterRdv(qr.rdv);
   mqtt.perdre(0, 2); // l'offre, puis la réponse à l'offre répétée
-  const { canal, tunnel } = await ouvrirTunnel(r, qr.secret, 'appairage', { certificat, attendu: qr.cert });
+  const { canal, tunnel } = await new Appels(r, qr.secret).ouvrir('appairage', { certificat, attendu: qr.cert });
   canal.envoyer(JSON.stringify({ type: 'demande', nom: 'a', cle }));
   while (!q.questions()) await new Promise((ok) => setTimeout(ok, 50));
   tunnel.fermer();
@@ -154,7 +154,7 @@ test('mauvais certificat, mauvaise clé, canal « lien » avec un QR code : rien
   const qr = lireQr(s.texte);
   let ferme = () => {};
   const fin = new Promise<void>((ok) => (ferme = ok));
-  await ouvrirTunnel(rdv, qr.secret, 'lien', { fin: () => ferme() });
+  await new Appels(rdv, qr.secret).ouvrir('lien', { fin: () => ferme() });
   await fin;
   assert.equal(s.questions(), 0);
   p.partir();

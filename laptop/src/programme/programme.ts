@@ -2,13 +2,14 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { setTimeout as attendre } from 'node:timers/promises';
 import { cheminReglages, lireVeille } from '../reglages.ts';
+import { Acces } from './acces.ts';
 import { cheminSocket, servir, type Echange, type Traitement } from './api.ts';
 import { Appairage, empreinteSsh } from './appairage.ts';
 import { Rendezvous } from './rendezvous.ts';
 import { adresseDeSortie, internetRepond } from './reseau.ts';
 import { serveurs } from './serveurs.ts';
-import { creerSuivi } from './suivi.ts';
-import { actifs } from './telephones.ts';
+import { creerSuivi, lienPerdu } from './suivi.ts';
+import { actifs, retirer, telephones } from './telephones.ts';
 import { nettoyer } from './tunnel.ts';
 import { GardeVeille } from './veille.ts';
 
@@ -29,13 +30,18 @@ class Programme {
   private sansServeur = performance.now();
   private veille: GardeVeille | null = null;
   private appairage: Appairage | null = null;
+  /** Les téléphones ajoutés, et ceux à qui répondre « accès retiré ». Vide si le programme n'est pas ouvert. */
+  private acces = new Map<string, Acces>();
   /** Commandes « pair » en cours. */
   private pairs = 0;
   /** Survit à un plantage, mais pas à « stop » ni à un redémarrage du laptop. */
   private readonly marque = join(dirname(cheminSocket()), 'ouvert');
 
   readonly traitements: Record<string, Traitement> = {
-    etat: async (_, e) => e.envoyer({ type: 'etat', ouvert: this.ouvert, rendezvous: this.etatRdv }),
+    etat: async (_, e) => {
+      const liens = [...this.acces.values()].flatMap((a) => a.etat() ?? []);
+      e.envoyer({ type: 'etat', ouvert: this.ouvert, rendezvous: this.etatRdv, telephones: liens });
+    },
     ouvrir: async (_, e) => {
       this.ouvrir();
       e.envoyer({ type: 'fait' });
@@ -48,6 +54,13 @@ class Programme {
         this.pairs--;
         setTimeout(() => this.finirSiInutile(), 3_000); // le temps d'envoyer le dernier message au téléphone
       }
+    },
+    /** D'abord les fichiers, ensuite la connexion en cours. */
+    revoke: async (demande, e) => {
+      const id = String(demande.telephone);
+      retirer(id);
+      this.acces.get(id)?.retirer();
+      e.envoyer({ type: 'fait' });
     },
     /** Les accès au rendez-vous ont changé. */
     serveurs: async (_, e) => {
@@ -66,9 +79,17 @@ class Programme {
     if (this.ouvert) return;
     this.ouvert = true;
     writeFileSync(this.marque, '');
+    this.accueillir();
     const choix = lireVeille(cheminReglages());
     if (choix) this.veille = new GardeVeille(choix);
     console.log('Ouvert : en attente du téléphone.');
+  }
+
+  private accueillir(): void {
+    if (!this.ouvert) return;
+    for (const t of telephones()) {
+      if (!this.acces.has(t.id)) this.acces.set(t.id, new Acces(this.rdv, t, { perdu: lienPerdu }));
+    }
   }
 
   private async apparier(e: Echange): Promise<void> {
@@ -86,6 +107,7 @@ class Programme {
     this.appairage = a;
     const resultat = await a.fini;
     console.log(`Appairage : ${resultat}.`);
+    if (resultat === 'ajoute') this.accueillir();
     e.envoyer({ type: 'fini', resultat });
   }
 
@@ -95,7 +117,10 @@ class Programme {
     const maintenant = Date.now();
     const reveil = maintenant - this.dernierPassage > 20_000; // le laptop dormait
     this.dernierPassage = maintenant;
-    if (this.adresse !== null && (adresse !== this.adresse || reveil)) this.rdv.relancer();
+    if (this.adresse !== null && (adresse !== this.adresse || reveil)) {
+      this.rdv.relancer();
+      for (const a of this.acces.values()) a.rappeler();
+    }
     this.adresse = adresse;
 
     const avant = this.etatRdv;
@@ -114,11 +139,14 @@ class Programme {
   }
 
   private finirSiInutile(): void {
-    if (!this.ouvert && !this.pairs) this.finir();
+    if (!this.ouvert && !this.pairs) void this.finir();
   }
 
-  finir(): void {
+  async finir(): Promise<void> {
     this.veille?.arreter();
+    const liens = [...this.acces.values()].filter((a) => a.etat());
+    for (const a of liens) a.finir('stop');
+    if (liens.length) await attendre(1_200); // le temps de prévenir les téléphones
     this.rdv.fermer();
     nettoyer();
     process.exit(0);
@@ -138,6 +166,6 @@ export async function lancer(): Promise<void> {
   mkdirSync(dirname(cheminSocket()), { recursive: true, mode: 0o700 });
   const p = new Programme();
   await servir(cheminSocket(), { ...p.traitements, ...creerSuivi(actifs) });
-  process.on('SIGTERM', () => p.finir());
-  process.on('SIGINT', () => p.finir());
+  process.on('SIGTERM', () => void p.finir());
+  process.on('SIGINT', () => void p.finir());
 }
