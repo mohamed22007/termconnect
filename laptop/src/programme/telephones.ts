@@ -76,7 +76,7 @@ function modifierCles(id: string, cle: string | null): void {
   let mode = 0o600;
   try {
     fichier = realpathSync(fichier); // un lien symbolique reste un lien
-    texte = readFileSync(fichier, 'utf8');
+    texte = readFileSync(fichier, 'latin1'); // chaque octet des autres lignes est gardé tel quel
     mode = statSync(fichier).mode & 0o777;
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
@@ -90,7 +90,7 @@ function modifierCles(id: string, cle: string | null): void {
     neuf += `restrict,pty,from="127.0.0.1,::1" ${cle} termconnect:${id}\n`;
   }
   if (neuf === texte) return;
-  writeFileSync(`${fichier}.termconnect`, neuf, { mode, flush: true });
+  writeFileSync(`${fichier}.termconnect`, neuf, { encoding: 'latin1', mode, flush: true });
   chmodSync(`${fichier}.termconnect`, mode);
   renameSync(`${fichier}.termconnect`, fichier);
 }

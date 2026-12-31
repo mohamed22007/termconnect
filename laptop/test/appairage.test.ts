@@ -210,3 +210,16 @@ test('authorized_keys : les autres lignes, les droits et un lien symbolique sont
   assert.deepEqual(telephones().map((t) => Boolean(t.revoque)), [true, true]);
   process.env.HOME = maison;
 });
+
+test('authorized_keys : une ligne qui n’est pas en UTF-8 est gardée octet par octet', () => {
+  process.env.HOME = mkdtempSync(join(tmpdir(), 'tc-'));
+  mkdirSync(join(process.env.HOME, '.ssh'));
+  const fichier = join(process.env.HOME, '.ssh/authorized_keys');
+  const avant = Buffer.from('ssh-ed25519 BBBB moi@caf\xe9 \xc3\xa9\n', 'latin1');
+  writeFileSync(fichier, avant);
+  ajouter({ id: 'un', nom: 'a', secret: 's' }, nouvelleCle());
+  assert.ok(readFileSync(fichier).subarray(0, avant.length).equals(avant));
+  retirer('un');
+  assert.deepEqual(readFileSync(fichier), avant);
+  process.env.HOME = maison;
+});
