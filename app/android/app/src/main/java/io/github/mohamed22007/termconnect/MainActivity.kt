@@ -1,5 +1,6 @@
 package io.github.mohamed22007.termconnect
 
+import android.content.res.Configuration
 import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup.LayoutParams
@@ -24,6 +25,12 @@ class MainActivity : BridgeActivity() {
     /** Ouvertes depuis l'app, les apps récentes montrent d'abord son écran en direct, sans cet aperçu. */
     override fun onTopResumedActivityChanged(devant: Boolean) {
         super.onTopResumedActivityChanged(devant)
-        rideau.visibility = if (devant) View.GONE else View.VISIBLE
+        rideau.visibility = if (devant || isInMultiWindowMode) View.GONE else View.VISIBLE
+    }
+
+    /** En écran partagé, l'app reste visible à côté d'une autre. */
+    override fun onMultiWindowModeChanged(partage: Boolean, reglages: Configuration) {
+        super.onMultiWindowModeChanged(partage, reglages)
+        if (partage) rideau.visibility = View.GONE
     }
 }
