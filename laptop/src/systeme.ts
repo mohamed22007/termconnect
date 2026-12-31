@@ -1,4 +1,6 @@
 import { spawnSync } from 'node:child_process';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import type { Outils } from './commandes/setup.ts';
 import { cheminReglages } from './reglages.ts';
@@ -7,6 +9,7 @@ import { cheminReglages } from './reglages.ts';
 export function outils(): Outils {
   return {
     chemin: cheminReglages(),
+    bashrc: join(homedir(), '.bashrc'),
     administrateur: process.getuid?.() === 0,
     parSsh: Boolean(process.env.SSH_CONNECTION),
     dire: (texte) => console.log(texte),

@@ -19,13 +19,15 @@ install -d -m 755 "$racine" "$racine/DEBIAN" "$racine/usr" "$racine/usr/bin"
 install -m 755 dist/termconnect "$racine/usr/bin/termconnect"
 install -d -m 755 "$racine/usr/lib" "$racine/usr/lib/termconnect"
 install -m 755 systeme/reglage-ssh "$racine/usr/lib/termconnect/reglage-ssh"
+install -d -m 755 "$racine/usr/share" "$racine/usr/share/termconnect"
+install -m 644 systeme/terminal.bash systeme/tmux.conf "$racine/usr/share/termconnect/"
 install -m 755 systeme/prerm "$racine/DEBIAN/prerm"
 cat > "$racine/DEBIAN/control" <<CONTROL
 Package: termconnect
 Version: $version
 Architecture: all
 Maintainer: mohamed22007 <mohamed22007@users.noreply.github.com>
-Depends: nodejs (>= 22)
+Depends: nodejs (>= 22), tmux
 Section: net
 Priority: optional
 Homepage: https://github.com/mohamed22007/termconnect

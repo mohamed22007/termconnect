@@ -1,9 +1,12 @@
+import { partagerTerminaux, terminauxPartages } from '../bashrc.ts';
 import { ecrireVeille, lireVeille } from '../reglages.ts';
 
 export const SCRIPT_SSH = '/usr/lib/termconnect/reglage-ssh';
 
 export interface Outils {
   chemin: string;
+  /** Le ~/.bashrc de l'utilisateur. */
+  bashrc: string;
   administrateur: boolean;
   parSsh: boolean;
   dire(texte: string): void;
@@ -90,6 +93,17 @@ export async function setup(o: Outils): Promise<number> {
     const ecran_ferme = await accord("Rester allumé écran fermé, sur secteur ?");
     if (!ecran_ferme) refus.push("Fermer l'écran coupera la connexion.");
 
+    const partage = terminauxPartages(o.bashrc);
+    o.dire(
+      '\n4. Terminaux partagés\n' +
+        "Chaque nouveau terminal du laptop s'ouvre dans tmux, et apparaît sur le téléphone.\n" +
+        'Fermer la fenêtre ferme aussi le terminal sur le téléphone. Pour le garder ouvert : Ctrl-b, puis d.\n' +
+        `Une ligne est ajoutée à la fin de ~/.bashrc. Répondre non la retire.\nChoix actuel : ${partage ? 'oui' : 'non'}.`,
+    );
+    const partager = await accord('Partager les nouveaux terminaux ?');
+    if (!partager) refus.push('Les terminaux ouverts sur le laptop ne seront pas visibles sur le téléphone.');
+
+    partagerTerminaux(o.bashrc, partager);
     ecrireVeille(o.chemin, { automatique, ecran_ferme });
     o.dire('\nPréparation terminée.');
     if (refus.length) o.dire(`Ce qui ne marchera pas :\n${refus.map((r) => `- ${r}`).join('\n')}`);
