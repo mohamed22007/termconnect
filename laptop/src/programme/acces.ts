@@ -84,7 +84,7 @@ export class Acces {
       clearTimeout(attente);
       arreter();
       avant();
-      if (lien?.tunnel === moi) this.coupure(lien);
+      if (lien?.tunnel === moi && this.lien === lien) this.coupure(lien);
     })(canal.surFin);
     arreter = surveiller(canal, tunnel, recevoir);
   }

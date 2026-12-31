@@ -186,11 +186,13 @@ test('délai dépassé : SSH est coupé, puis un nouveau lien marche ; l’ancie
 test('stop, puis revoke : raisons dites au téléphone, plus aucun accès', async () => {
   const p = appaires();
   await p.lien.essayer();
+  (p.acces as unknown as { lien: { delai: number } }).lien.delai = 1;
   p.acces.finir('stop');
   assert.equal(await p.lien.fini, 'stop');
   const b = p.nouveau();
   await b.lien.essayer();
-  await attendre(200);
+  await attendre(3_500);
+  assert.equal(p.acces.etat()?.etat, 'connecte'); // le délai de l'ancien lien ne touche pas le nouveau
   const session = sessions.at(-1)!;
   p.acces.retirer();
   assert.equal(await b.lien.fini, 'revoque');

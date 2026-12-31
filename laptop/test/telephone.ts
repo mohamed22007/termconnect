@@ -27,9 +27,10 @@ async function agir(): Promise<void> {
   } else if (action === 'connecter') {
     const ajout = relire(fichier);
     const rdv = await connecterRdv(ajout.rdv);
-    let lien: LienTelephone | null = null;
+    const liens: LienTelephone[] = []; // le dernier est le courant
     const serveur = createServer((s) => {
-      const l = (lien = new LienTelephone(rdv, ajout, s, Number(reste[1] ?? 300)));
+      const l = new LienTelephone(rdv, ajout, s, Number(reste[1] ?? 300));
+      liens.push(l);
       l.essayer().then(
         () => console.log('Connecté'),
         (e: Error) => {
@@ -41,8 +42,12 @@ async function agir(): Promise<void> {
     });
     serveur.listen(Number(reste[0]), '127.0.0.1', () => console.log('Prêt'));
     for await (const ligne of createInterface({ input: process.stdin })) {
-      if (ligne === 'couper') lien!.actif?.tunnel.fermer();
-      else if (ligne === 'changer') void lien!.reprendre();
+      const lien = liens.at(-1);
+      if (ligne === 'couper' && lien?.actif) {
+        lien.actif.tunnel.fermer();
+        console.log('Coupé');
+      }
+      if (ligne === 'changer') void lien?.reprendre();
     }
     await new Promise(() => {}); // jusqu'à Ctrl-C
   } else throw new Error(`Action inconnue : ${action}`);
