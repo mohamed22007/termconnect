@@ -1,0 +1,8 @@
+{
+  "valide": "TC1:{\"laptop\":\"ZGVmZ2hpamtsbW5vcHFycw\",\"secret\":\"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8\",\"cert\":\"CQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJyg\",\"ssh\":\"WltcXV5fYGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3eHk\",\"fin\":1798700000,\"rdv\":[{\"url\":\"wss://exemple.test:8084/mqtt\",\"utilisateur\":\"u\",\"motdepasse\":\"p\"},{\"url\":\"wss://broker.emqx.io:8084/mqtt\"}]}",
+  "autres": {
+    "https://exemple.test": "pas_term_connect",
+    "TC2:{}": "version",
+    "TC1:{abime": "pas_term_connect"
+  }
+}

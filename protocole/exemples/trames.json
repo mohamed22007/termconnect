@@ -1,0 +1,49 @@
+{
+  "trames": [
+    {
+      "type": 1,
+      "json": {
+        "version": 1,
+        "telephone": "ZGVmZ2hpamtsbW5vcHFycw",
+        "lien": "yMnKy8zNzs_Q0dLT1NXW1w",
+        "tunnel": 2,
+        "mode": "reprise",
+        "recu": 70000
+      },
+      "octets": "AXsidmVyc2lvbiI6MSwidGVsZXBob25lIjoiWkdWbVoyaHBhbXRzYlc1dmNIRnljdyIsImxpZW4iOiJ5TW5LeTh6TnpzX1EwZExUMU5YVzF3IiwidHVubmVsIjoyLCJtb2RlIjoicmVwcmlzZSIsInJlY3UiOjcwMDAwfQ"
+    },
+    {
+      "type": 2,
+      "position": 4294967301,
+      "donnees": "AAECAwQ",
+      "octets": "AgAAAAEAAAAFAAECAwQ"
+    },
+    {
+      "type": 3,
+      "recu": 4294967306,
+      "octets": "AwAAAAEAAAAK"
+    },
+    {
+      "type": 4,
+      "octets": "BA"
+    },
+    {
+      "type": 5,
+      "octets": "BQ"
+    },
+    {
+      "type": 6,
+      "json": {
+        "delai": 300
+      },
+      "octets": "BnsiZGVsYWkiOjMwMH0"
+    },
+    {
+      "type": 7,
+      "json": {
+        "raison": "stop"
+      },
+      "octets": "B3sicmFpc29uIjoic3RvcCJ9"
+    }
+  ]
+}

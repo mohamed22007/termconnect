@@ -1,0 +1,27 @@
+{
+  "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+  "sens": {
+    "vers-laptop": {
+      "cle": "JT2us9uv3kceukPt6Zf7j4FX_i8vr4jB257wWV9Sz80",
+      "sujet": "66c328eaae46b4a60abe7b8cf656c19f"
+    },
+    "vers-telephone": {
+      "cle": "k1koe1GhpNZ3l4z0h1VzObS1AjSIPzAaDWJM4uukv3Q",
+      "sujet": "26c9d2ffa0dbb442a40b865281816877"
+    }
+  },
+  "messages": [
+    {
+      "sens": "vers-laptop",
+      "clair": "{\"id\":\"ZGVmZ2hpamtsbW5vcHFycw\",\"essai\":\"yMnKy8zNzs_Q0dLT1NXW1w\",\"type\":\"offre\",\"sdp\":\"v=0\\r\\né\"}",
+      "nonce": "MjM0NTY3ODk6Ozw9",
+      "chiffre": "ATIzNDU2Nzg5Ojs8PRbKA7fT4iXEI_GM1JXmr_JfK2Eu-3nxynVzKwWuf6g1YGv9gNDifGFctDrT4fyWf9mZBA7WWzeouVKypa4rJ-dFcHwkeYB8FQAG22QaH2qgKR7hRWWzwtQhtbQPQLUe5pbIur-PRqRL3-9Aa-IBqyYp"
+    },
+    {
+      "sens": "vers-telephone",
+      "clair": "{\"id\":\"ZGVmZ2hpamtsbW5vcHFycw\",\"essai\":\"yMnKy8zNzs_Q0dLT1NXW1w\",\"type\":\"refus\",\"raison\":\"deja_utilise\"}",
+      "nonce": "RkdISUpLTE1OT1BR",
+      "chiffre": "AUZHSElKS0xNTk9QUaOTBF4Cm-KaUrOTcm5_5MeYIw0MMAebbPiSK-FnK9JOjqH9HElWAAmrHhsCyFPegbaZ4YtygDFUoanqaJfNv0XLMG2i1YAkNeeohSfTCGmaV6Sk9Rz4dIxz728vkfp11uO2c6F94MlopLCtxtnPxHaWCHUCCMWa"
+    }
+  ]
+}
