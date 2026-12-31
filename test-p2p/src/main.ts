@@ -1,4 +1,5 @@
-import { chercherAdresse, type Resultat } from './adresse.ts';
+import { chercherAdresse, SERVEURS_STUN, type Resultat } from './adresse.ts';
+import { monterConnexion } from './connexion-ui.ts';
 import { navigateur } from './navigateur.ts';
 
 const bouton = document.querySelector<HTMLButtonElement>('#voir')!;
@@ -45,4 +46,9 @@ bouton.addEventListener('click', async () => {
   } finally {
     bouton.disabled = false;
   }
+});
+
+monterConnexion(document.querySelector<HTMLElement>('#connexion')!, {
+  iceServers: SERVEURS_STUN.map(({ url }) => ({ urls: url })),
+  internetRepond: navigateur.internetRepond,
 });

@@ -8,14 +8,17 @@
   "scripts": {
     "dev": "vite",
     "check": "tsc",
-    "test": "node --test test/adresse.test.ts",
+    "test": "node --test test/adresse.test.ts test/connexion.test.ts",
     "build": "tsc && vite build",
-    "test:e2e": "npm run build && node --test test/page.e2e.ts"
+    "test:e2e": "npm run build && node --test test/page.e2e.ts test/connexion.e2e.ts"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",
     "playwright-core": "^1.66.1",
     "typescript": "^7.1.2",
     "vite": "^8.4.6"
+  },
+  "dependencies": {
+    "mqtt": "^5.18.1"
   }
 }
