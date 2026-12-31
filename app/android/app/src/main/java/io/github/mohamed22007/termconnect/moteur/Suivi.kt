@@ -15,6 +15,7 @@ class Suivi(
     private val verrou = Object()
     private var ouvertPour: Ssh? = null
     private var sortie: OutputStream? = null
+    private var question = ""
     /** Annonces à redire à chaque nouvelle session : la première a pu se perdre. */
     private val aRedire = LinkedHashMap<String, MutableList<String>>()
 
@@ -27,7 +28,10 @@ class Suivi(
                     aRedire.values.flatten().forEach { ecrire(it) }
                     verrou.notifyAll()
                 }
-            }) { surMessage(JSONObject(it)) }
+            }) { ligne ->
+                val m = JSONObject(ligne)
+                if (m.optString("id") == question) synchronized(verrou) { question = ""; verrou.notifyAll() } else surMessage(m)
+            }
             synchronized(verrou) { sortie = null; ouvertPour = null }
         }
     }
@@ -42,11 +46,20 @@ class Suivi(
 
     fun dire(m: JSONObject) = synchronized(verrou) { ecrire(m.toString()) }
 
-    /** Attend que le laptop écoute dans cette session. */
+    /**
+     * Attend que le laptop ait lu toutes les annonces dans cette session. Il traite les messages dans l'ordre :
+     * demander un nom pour un envoi inconnu donne une réponse (`erreur`) juste après elles.
+     */
     fun attendre(ssh: Ssh): Boolean = synchronized(verrou) {
         val fin = System.nanoTime() + 20_000_000_000
-        while (ouvertPour !== ssh && ssh.vivante && System.nanoTime() < fin) verrou.wait(500)
-        ouvertPour === ssh
+        fun attendreQue(vrai: () -> Boolean): Boolean {
+            while (!vrai() && ssh.vivante && System.nanoTime() < fin) verrou.wait(500)
+            return vrai()
+        }
+        if (!attendreQue { ouvertPour === ssh }) return false
+        question = nouvelId()
+        ecrire(JSONObject().put("type", "nommer").put("id", question).put("nom", "x").toString())
+        attendreQue { question.isEmpty() }
     }
 
     private fun ecrire(ligne: String) {

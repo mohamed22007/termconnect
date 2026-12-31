@@ -218,8 +218,8 @@ class Fichiers(
                 verifier(t)
                 try {
                     if (!suivi.attendre(ssh)) throw IOException("pas de suivi")
-                    // Le laptop note le fichier temporaire avant sa création.
-                    if (!commence) Thread.sleep(300)
+                    // Le laptop a noté le fichier temporaire, ou l'a refusé, avant sa création.
+                    if (t.nomme.isCompletedExceptionally) nomDonne(t)
                     avecSftp(ssh) { sftp ->
                         val deja = if (commence) tailleOuZero(sftp, temporaire) else 0
                         if (commence || deja > 0) entree.channel.position(deja)
@@ -231,7 +231,6 @@ class Fichiers(
                     }
                     break
                 } catch (e: Exception) {
-                    if (t.nomme.isCompletedExceptionally) nomDonne(t)
                     if (e is SftpException && e.id == ChannelSftp.SSH_FX_FAILURE && ssh.vivante && laptopPlein(ssh, dossier)) {
                         throw Erreur(CodeErreur.plus_de_place)
                     }
