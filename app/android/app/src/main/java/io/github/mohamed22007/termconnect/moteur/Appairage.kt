@@ -13,8 +13,15 @@ class Appairage(
     private val fil: ScheduledExecutorService,
     private val reseau: Reseau,
     private val qr: QrCode,
+    private val identite: Identite,
     private val suite: Suite,
 ) {
+    /** Le laptop réserve le QR code au premier certificat et à la première clé : les garder pour réessayer. */
+    class Identite(contexte: Context, val secretQr: ByteArray) {
+        val certificat = TunnelWebRtc.nouveauCertificat(contexte)
+        val graine = aleatoire(32)
+    }
+
     interface Suite {
         fun code(code: String)
         /** Écrire sur le disque avant de revenir : le laptop activera l'accès juste après. */
@@ -25,8 +32,6 @@ class Appairage(
         fun erreur(code: CodeErreur)
     }
 
-    private val certificat = TunnelWebRtc.nouveauCertificat(contexte)
-    private val graine = aleatoire(32)
     private val rdv = Rendezvous(qr.rdv, qr.secret, fil, { essai?.envoyer() }) { essai?.recevoir(it) }
     private var essai: Essai? = null
     private var tunnel: TunnelWebRtc? = null
@@ -55,11 +60,11 @@ class Appairage(
         essaisRestants--
         // Le laptop décide de l'expiration. L'heure du téléphone sert seulement à attendre moins longtemps.
         val limites = Essai.Limites(if (expire) 10_000 else 30_000, 30_000)
-        essai = Essai(contexte, fil, reseau, rdv, "appairage", limites, certificat, qr.cert, object : Essai.Suite {
+        essai = Essai(contexte, fil, reseau, rdv, "appairage", limites, identite.certificat, qr.cert, object : Essai.Suite {
             override fun ouvert(tunnel: TunnelWebRtc) {
                 this@Appairage.tunnel = tunnel
                 tunnel.envoyerTexte(
-                    JSONObject().put("type", "demande").put("nom", nomTelephone()).put("cle", CleSsh(graine).ligne).toString(),
+                    JSONObject().put("type", "demande").put("nom", nomTelephone()).put("cle", CleSsh(identite.graine).ligne).toString(),
                 )
             }
             override fun message(tunnel: TunnelWebRtc, octets: ByteArray) {
@@ -78,7 +83,7 @@ class Appairage(
             "code" -> suite.code(m.optString("code"))
             "accepte" -> {
                 val s = Secrets(
-                    graine, deB64(m.getString("secret")), m.getString("telephone"), m.getString("utilisateur"),
+                    identite.graine.copyOf(), deB64(m.getString("secret")), m.getString("telephone"), m.getString("utilisateur"),
                     m.getString("laptop"), qr.ssh, qr.rdv,
                 )
                 try {

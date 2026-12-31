@@ -35,6 +35,8 @@ object Moteur {
     private var erreur: CodeErreur? = null
     private var connexion: Connexion? = null
     private var appairage: Appairage? = null
+    /** Celle du dernier QR code, tant qu'il n'a pas réussi. */
+    private var identite: Appairage.Identite? = null
     private var terminaux: Terminaux? = null
     private var suivi: Suivi? = null
     private lateinit var fichiers: Fichiers
@@ -129,6 +131,7 @@ object Moteur {
 
     fun toutEffacer() = surFil {
         couper()
+        identite = null
         coffre.toutEffacer()
         fichiers.toutOublier()
         ouvert = false
@@ -184,7 +187,9 @@ object Moteur {
 
     /** App verrouillée et plus aucune connexion : les clés quittent la mémoire (AD-7). */
     private fun rangerCles() {
-        if (!ouvert && connexion == null && appairage == null) coffre.fermer()
+        if (ouvert || connexion != null || appairage != null) return
+        identite = null
+        coffre.fermer()
     }
 
     // Appairage
@@ -201,6 +206,7 @@ object Moteur {
                     if (ancien != null) coffre.enregistrer(ancien) else coffre.oublierAppairage()
                     emettre("appairage", JSONObject().put("etape", "erreur").put("erreur", code.name))
                 } else {
+                    identite = null
                     emettre("appairage", JSONObject().put("etape", "ajoute").put("laptop", secrets!!.laptop))
                 }
                 if (connexion == null) service(false)
@@ -209,7 +215,9 @@ object Moteur {
             }
             service(true)
             emettre("appairage", JSONObject().put("etape", "recherche"))
-            appairage = Appairage(contexte, fil, reseau, qr, object : Appairage.Suite {
+            val moi = identite?.takeIf { it.secretQr.contentEquals(qr.secret) } ?: Appairage.Identite(contexte, qr.secret)
+            identite = moi
+            appairage = Appairage(contexte, fil, reseau, qr, moi, object : Appairage.Suite {
                 override fun code(code: String) = emettre("appairage", JSONObject().put("etape", "code").put("code", code))
                 override fun enregistrer(secrets: Secrets) = coffre.enregistrer(secrets)
                 override fun ajoute(secrets: Secrets) = finir(secrets, null)
