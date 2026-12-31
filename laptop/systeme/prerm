@@ -2,6 +2,10 @@
 # Désinstallation seulement : une mise à jour garde le réglage SSH.
 set -e
 if [ "$1" = remove ]; then
+  # Couper l'accès dans chaque session ouverte.
+  for u in $(loginctl list-users --no-legend 2>/dev/null | awk '{print $2}'); do
+    systemctl --user -M "$u@" stop termconnect.service 2>/dev/null || true
+  done
   /usr/lib/termconnect/reglage-ssh annuler ||
     echo "termconnect : le réglage SSH d'avant n'a pas pu être remis. Voir /etc/ssh/sshd_config.d/10-termconnect.conf" >&2
 fi
