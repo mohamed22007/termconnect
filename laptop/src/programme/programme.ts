@@ -58,8 +58,11 @@ class Programme {
     /** D'abord les fichiers, ensuite la connexion en cours. */
     revoke: async (demande, e) => {
       const id = String(demande.telephone);
-      retirer(id);
-      this.acces.get(id)?.retirer();
+      try {
+        retirer(id);
+      } finally {
+        this.acces.get(id)?.retirer(); // même si les fichiers n'ont pas pu être changés
+      }
       e.envoyer({ type: 'fait' });
     },
     /** Les accès au rendez-vous ont changé. */
