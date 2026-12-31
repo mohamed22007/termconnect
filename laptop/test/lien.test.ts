@@ -213,6 +213,30 @@ test('changement de réseau pendant un transfert : les RECU de l’ancien tunnel
   p.lien.arreter();
 });
 
+test('le plus grand tunnel gagne, même si un plus ancien parle après lui', async () => {
+  const p = appaires();
+  const appels = new Appels(rdvT, p.ajout.secret);
+  const lien = identifiant();
+  const ouvrir = async (tunnel: number) => {
+    const t = { ferme: false, canal: null as unknown as Canal };
+    t.canal = (await appels.ouvrir('lien', { fin: () => (t.ferme = true) })).canal;
+    t.canal.envoyer(encoder({ type: 1, json: { version: 1, telephone: p.ajout.telephone, lien, tunnel, mode: tunnel === 1 ? 'nouveau' : 'reprise', recu: 0 } }));
+    await attendre(200);
+    return t;
+  };
+  const reglage = encoder({ type: 6, json: { delai: 300 } });
+  const un = await ouvrir(1);
+  const deux = await ouvrir(2);
+  const trois = await ouvrir(3);
+  trois.canal.envoyer(reglage);
+  await jusque(() => un.ferme);
+  deux.canal.envoyer(reglage);
+  await jusque(() => deux.ferme || trois.ferme);
+  assert.deepEqual([deux.ferme, trois.ferme], [true, false]);
+  assert.equal(p.acces.etat()?.etat, 'connecte');
+  p.acces.finir('stop');
+});
+
 test('revoke pendant qu’un tunnel attend BONJOUR : SSH n’est pas ouvert', async () => {
   const p = appaires();
   let ferme = () => {};

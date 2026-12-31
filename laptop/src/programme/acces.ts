@@ -64,6 +64,7 @@ export class Acces {
     if (canal.nom !== 'lien' || this.revoque) return tunnel.fermer();
     let lien: Lien | null = null;
     let recuAvant = 0;
+    let numero = 0;
     let arreter = () => {};
     const attente = setTimeout(() => tunnel.fermer(), 15_000);
     const moi = { canal, tunnel };
@@ -74,11 +75,15 @@ export class Acces {
         if (t.type !== 1) return tunnel.fermer();
         lien = this.saluer(t.json, moi);
         recuAvant = t.json.recu;
+        numero = t.json.tunnel;
         return;
       }
       if (this.lien !== lien) return lien.tunnel === moi ? undefined : tunnel.fermer(); // fini : FIN est en train de partir
       // Reprise : le premier message prouve que le téléphone a reçu notre BONJOUR. L'ancien tunnel sert jusque-là.
-      if (lien.tunnel !== moi) this.activer(lien, moi, recuAvant);
+      if (lien.tunnel !== moi) {
+        if (numero < lien.numero) return tunnel.fermer(); // un tunnel plus récent a été salué
+        this.activer(lien, moi, recuAvant);
+      }
       this.traiter(lien, t, tunnel);
     };
     canal.surFin = ((avant) => () => {
