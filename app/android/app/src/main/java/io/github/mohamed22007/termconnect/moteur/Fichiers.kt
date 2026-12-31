@@ -74,7 +74,7 @@ class Fichiers(
     }
 
     fun lister(ssh: Ssh, chemin: String?): JSONObject = avecSftp(ssh) { sftp ->
-        val absolu = sftp.realpath(quoter(chemin ?: "."))
+        val absolu = sftp.realpath(chemin ?: ".") // seule méthode sans jokers
         val elements = JSONArray()
         for (e in sftp.ls(quoter(absolu))) {
             if (e.filename == "." || e.filename == "..") continue
