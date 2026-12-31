@@ -1,0 +1,178 @@
+name: Publier une version
+
+on:
+  push:
+    tags: ['v*']
+
+permissions: {}
+
+# Une seule publication à la fois, sans couper celle qui est en cours.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  verifier:
+    name: Vérifier le numéro et la clé
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      code: ${{ steps.version.outputs.code }}
+      precedente: ${{ steps.version.outputs.precedente }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Vérifier qu'aucun fichier privé n'est dans le dépôt
+        run: |
+          if prives="$(git ls-files | grep -iE '(^|/)(\.claude|_bmad[^/]*|\.bmad-[^/]*|\.v6-v7-migration-backup-[^/]*)/|(^|/)(CLAUDE(\.local)?\.md|AGENTS\.md|skills-lock\.json|\.env(\..*)?)$|\.(jks|keystore|p12)$')"; then
+            echo "::error::Fichiers privés dans le dépôt : ${prives//$'\n'/, }"
+            exit 1
+          fi
+
+      - name: Tester le calcul de version
+        run: node --test .github/scripts/version.test.mjs
+
+      - name: Vérifier que le numéro augmente
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases" \
+            --jq '.[] | select(.draft | not) | .tag_name' > "$RUNNER_TEMP/tags-publies.txt"
+          node .github/scripts/version.mjs "$TAG" "$RUNNER_TEMP/tags-publies.txt" > "$RUNNER_TEMP/version.txt"
+          tee -a "$GITHUB_OUTPUT" < "$RUNNER_TEMP/version.txt"
+
+      - name: Vérifier la clé de signature
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          trap 'rm -f "$RUNNER_TEMP/cle"' EXIT
+          .github/scripts/preparer-cle.sh "$RUNNER_TEMP/cle"
+
+  apk:
+    name: Compiler l'APK
+    needs: verifier
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      TERMCONNECT_VERSION: ${{ needs.verifier.outputs.version }}
+      TERMCONNECT_VERSION_CODE: ${{ needs.verifier.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Compiler la page
+        working-directory: app
+        run: |
+          npm ci
+          npm run build
+      - name: Compiler l'APK, sans le signer
+        working-directory: app/android
+        run: ./gradlew --no-daemon assembleRelease
+      # La signature se fait dans le dernier travail : les outils npm et Gradle ne voient jamais la clé.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: apk-non-signe
+          path: app/android/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 1
+
+  deb:
+    name: Construire le .deb
+    needs: verifier
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      TERMCONNECT_VERSION: ${{ needs.verifier.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Construire le paquet
+        working-directory: laptop
+        run: |
+          npm ci
+          npm run build
+      - name: Installer le paquet et lire son numéro
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ./laptop/dist/termconnect.deb
+          test "$(termconnect --version)" = "termconnect $TERMCONNECT_VERSION"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: deb
+          path: laptop/dist/termconnect.deb
+          if-no-files-found: error
+          retention-days: 1
+
+  publier:
+    name: Signer et publier
+    # Tout ou rien : ce travail ne démarre pas si l'APK ou le .deb a échoué.
+    needs: [verifier, apk, deb]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.verifier.outputs.version }}
+      CODE: ${{ needs.verifier.outputs.code }}
+      PRECEDENTE: ${{ needs.verifier.outputs.precedente }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: fichiers
+          merge-multiple: true
+      - name: Signer l'APK
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: .github/scripts/signer-apk.sh fichiers/app-release-unsigned.apk fichiers/termconnect.apk
+      - name: Vérifier l'APK signé
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ -n "$PRECEDENTE" ]]; then
+            gh release download "$PRECEDENTE" --repo "$GITHUB_REPOSITORY" --pattern termconnect.apk --output ancien.apk
+            .github/scripts/verifier-apk.sh fichiers/termconnect.apk "$VERSION" "$CODE" ancien.apk
+          else
+            .github/scripts/verifier-apk.sh fichiers/termconnect.apk "$VERSION" "$CODE"
+          fi
+      - name: Publier dans Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        # Avec des fichiers, gh crée un brouillon, envoie tout, puis publie.
+        run: |
+          gh release create "$TAG" fichiers/termconnect.apk fichiers/termconnect.deb \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --latest \
+            --title "Term Connect $VERSION" --notes "Installer termconnect.apk sur le téléphone et termconnect.deb sur le laptop."
