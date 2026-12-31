@@ -47,7 +47,9 @@ class Connexion(
         suite.etat("connexion")
         if (!reseau.present) return finir(CodeErreur.pas_internet)
         rdv.ouvrir()
-        arreterReseau = reseau.surveiller { fil.execute { if (!fini && dejaConnecte) { rdv.ouvrir(); relancer() } } }
+        arreterReseau = reseau.surveiller({ fil.execute { reseauPerdu() } }) {
+            fil.execute { if (!fini && dejaConnecte) { rdv.ouvrir(); relancer() } }
+        }
         essayer()
     }
 
@@ -59,6 +61,13 @@ class Connexion(
     fun arreter() {
         lien?.fermer("utilisateur")
         finir(null)
+    }
+
+    /** Le tunnel marche peut-être encore, par un autre chemin : il reste ouvert, et sa réponse remettra « connecté ». */
+    private fun reseauPerdu() {
+        if (fini || ssh == null || lien?.connecte != true) return
+        suite.etat("reconnexion")
+        lien?.sonder()
     }
 
     /** Un nouvel essai tout de suite. L'ancien tunnel, s'il marche encore, reste ouvert. */
@@ -111,6 +120,7 @@ class Connexion(
                 echecs = 0
                 if (ssh == null) ouvrirSsh(neuf) else suite.etat("connecte")
             }
+            override fun repond() = siActuel { if (ssh != null && neuf.connecte) suite.etat("connecte") }
             override fun coupe() = siActuel {
                 if (!dejaConnecte) return@siActuel finir(CodeErreur.p2p_bloque)
                 if (!relie) return@siActuel echouer(CodeErreur.laptop_injoignable)

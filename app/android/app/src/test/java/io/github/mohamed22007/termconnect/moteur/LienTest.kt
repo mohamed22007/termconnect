@@ -333,6 +333,29 @@ class LienTest {
         try { lien.sortie.write(1); throw AssertionError() } catch (_: IOException) {}
     }
 
+    @Test(timeout = 20_000) fun `reseau perdu, le tunnel dit s'il marche encore`() {
+        var reponses = 0
+        val lien = lien(object : Lien.Suite {
+            override fun ouvert() {}
+            override fun repond() { reponses++ }
+            override fun coupe() {}
+            override fun fini(raison: String) {}
+        })
+        val tunnel = Direct()
+        lien.essayer(tunnel)
+        lien.recevoir(tunnel, bonjour(0))
+        // Réponse à un battement ordinaire : rien à dire.
+        lien.recevoir(tunnel, Trame.simple(Trame.PONG))
+        assertEquals(0, reponses)
+        lien.sonder()
+        assertEquals(Trame.PING, tunnel.trames.last()[0].toInt())
+        assertEquals(0, reponses)
+        lien.recevoir(tunnel, Trame.simple(Trame.PONG))
+        lien.recevoir(tunnel, Trame.simple(Trame.PONG))
+        assertEquals(1, reponses)
+        assertTrue(lien.connecte)
+    }
+
     @Test(timeout = 20_000) fun `lien inconnu, version et reglage`() {
         for ((reponse, attendu) in listOf(
             Trame.json(Trame.FIN, JSONObject().put("raison", "lien_inconnu")) to "lien_inconnu",

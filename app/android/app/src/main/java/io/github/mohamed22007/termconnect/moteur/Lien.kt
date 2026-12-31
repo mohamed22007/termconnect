@@ -31,6 +31,8 @@ class Lien(
     interface Suite {
         /** Le laptop a accepté ce tunnel. */
         fun ouvert()
+        /** Le tunnel a répondu à [sonder]. */
+        fun repond() {}
         /** Le dernier tunnel est mort : il en faut un autre. */
         fun coupe()
         /** Terminé pour toujours. `raison` : celle de FIN, `delai` ou `version`. */
@@ -51,6 +53,7 @@ class Lien(
     private var dernierPing = 0L
     private var mortDepuis = 0L
     private var dejaOuvert = false
+    private var sonde = false
     private var fini = false
 
     // Envoi : octets gardés jusqu'à leur confirmation.
@@ -101,6 +104,7 @@ class Lien(
                 Trame.DONNEES -> ranger(trame)
                 Trame.RECU -> confirmer(Trame.lirePosition(trame))
                 Trame.PING -> envoyer(Trame.simple(Trame.PONG))
+                Trame.PONG -> if (sonde) { sonde = false; suite.repond() }
                 Trame.FIN -> finir(Trame.lireJson(trame).optString("raison"))
             }
         } catch (_: Exception) {
@@ -120,6 +124,12 @@ class Lien(
             mortDepuis = horloge()
             if (candidat == null && !fini) suite.coupe()
         }
+    }
+
+    /** Demande au tunnel actif s'il marche encore, sans attendre le prochain battement. */
+    fun sonder() = verrou.withLock {
+        sonde = true
+        envoyer(Trame.simple(Trame.PING))
     }
 
     fun reglerDelai(secondes: Int) = verrou.withLock {
