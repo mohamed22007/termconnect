@@ -1,0 +1,43 @@
+:root {
+  --petrole: #0e2a30;
+  --corail: #ff7a59;
+  --clair: #f3f6f4;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--petrole);
+  color: var(--clair);
+  font-family: 'Space Grotesk', sans-serif;
+}
+
+main {
+  box-sizing: border-box;
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+    env(safe-area-inset-left);
+}
+
+h1 {
+  margin: 16px 0 8px;
+  font-size: 32px;
+  font-weight: 700;
+}
+
+p {
+  margin: 0;
+  font-size: 18px;
+}
+
+#version {
+  color: var(--corail);
+}

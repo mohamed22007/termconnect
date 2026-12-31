@@ -1,0 +1,7 @@
+<!-- Logo provisoire : un laptop et un téléphone, chacun avec un ">". -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="18 20 72 72" fill="none" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round">
+  <path stroke="#f3f6f4" d="M30 35h36a4 4 0 0 1 4 4v21a4 4 0 0 1-4 4H30a4 4 0 0 1-4-4V39a4 4 0 0 1 4-4zM21 71h45" />
+  <path stroke="#ff7a59" d="M35 43l7 6.5-7 6.5" />
+  <path fill="#0e2a30" stroke="#ff7a59" d="M67 44h13a4 4 0 0 1 4 4v26a4 4 0 0 1-4 4H67a4 4 0 0 1-4-4V48a4 4 0 0 1 4-4z" />
+  <path stroke="#f3f6f4" d="M71 56l5 5-5 5" />
+</svg>

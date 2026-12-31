@@ -1,0 +1,10 @@
+{
+  "appId": "io.github.mohamed22007.termconnect",
+  "appName": "Term Connect",
+  "webDir": "dist",
+  "plugins": {
+    "SystemBars": {
+      "style": "DARK"
+    }
+  }
+}
