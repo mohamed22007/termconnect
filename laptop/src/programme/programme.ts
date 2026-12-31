@@ -1,10 +1,13 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { setTimeout as attendre } from 'node:timers/promises';
 import { cheminReglages, lireVeille } from '../reglages.ts';
-import { cheminSocket, servir, type Traitement } from './api.ts';
+import { cheminSocket, servir, type Echange, type Traitement } from './api.ts';
+import { Appairage, empreinteSsh } from './appairage.ts';
 import { Rendezvous } from './rendezvous.ts';
 import { adresseDeSortie, internetRepond } from './reseau.ts';
 import { serveurs } from './serveurs.ts';
+import { nettoyer } from './tunnel.ts';
 import { GardeVeille } from './veille.ts';
 
 /** `attente` : on ne sait pas encore. */
@@ -23,6 +26,9 @@ class Programme {
   private dernierPassage = Date.now();
   private sansServeur = performance.now();
   private veille: GardeVeille | null = null;
+  private appairage: Appairage | null = null;
+  /** Commandes « pair » en cours. */
+  private pairs = 0;
   /** Survit à un plantage, mais pas à « stop » ni à un redémarrage du laptop. */
   private readonly marque = join(dirname(cheminSocket()), 'ouvert');
 
@@ -31,6 +37,15 @@ class Programme {
     ouvrir: async (_, e) => {
       this.ouvrir();
       e.envoyer({ type: 'fait' });
+    },
+    pair: async (_, e) => {
+      this.pairs++;
+      try {
+        await this.apparier(e);
+      } finally {
+        this.pairs--;
+        setTimeout(() => this.finirSiInutile(), 3_000); // le temps d'envoyer le dernier message au téléphone
+      }
     },
     /** Les accès au rendez-vous ont changé. */
     serveurs: async (_, e) => {
@@ -52,6 +67,24 @@ class Programme {
     const choix = lireVeille(cheminReglages());
     if (choix) this.veille = new GardeVeille(choix);
     console.log('Ouvert : en attente du téléphone.');
+  }
+
+  private async apparier(e: Echange): Promise<void> {
+    while (this.etatRdv === 'attente') await attendre(100);
+    if (this.etatRdv !== 'pret') return e.envoyer({ type: 'erreur', raison: this.etatRdv });
+    let ssh: Buffer;
+    try {
+      ssh = empreinteSsh();
+    } catch {
+      return e.envoyer({ type: 'erreur', raison: 'ssh' });
+    }
+    this.appairage?.terminer('remplace'); // un seul code à la fois
+    const a = await Appairage.creer(this.rdv, serveurs(), e, undefined, ssh);
+    this.appairage?.terminer('remplace');
+    this.appairage = a;
+    const resultat = await a.fini;
+    console.log(`Appairage : ${resultat}.`);
+    e.envoyer({ type: 'fini', resultat });
   }
 
   /** En continu : l'adresse a-t-elle changé, et le rendez-vous répond-il ? */
@@ -79,12 +112,13 @@ class Programme {
   }
 
   private finirSiInutile(): void {
-    if (!this.ouvert) this.finir();
+    if (!this.ouvert && !this.pairs) this.finir();
   }
 
   finir(): void {
     this.veille?.arreter();
     this.rdv.fermer();
+    nettoyer();
     process.exit(0);
   }
 }

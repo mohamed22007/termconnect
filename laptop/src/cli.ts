@@ -10,6 +10,7 @@ Usage : termconnect <commande>
 
 Commandes :
   setup            prépare ce laptop, en demandant votre accord pour chaque réglage
+  pair             ajoute un téléphone, avec un QR code
   start            rend ce laptop joignable par vos téléphones
   stop             coupe l'accès
   status           montre qui est connecté
@@ -21,6 +22,7 @@ Options :
 
 /** Chargées seulement au besoin : les autres commandes restent rapides. */
 const RESEAU: Record<string, () => Promise<number | void>> = {
+  pair: async () => (await import('./commandes/pair.ts')).pair(),
   start: async () => (await import('./commandes/programme.ts')).start(),
   stop: async () => (await import('./commandes/programme.ts')).stop(),
   status: async () => (await import('./commandes/programme.ts')).status(),

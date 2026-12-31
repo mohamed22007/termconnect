@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { setTimeout as attendre } from 'node:timers/promises';
 import { cheminReglages, lireVeille } from '../reglages.ts';
 import { appeler, type Message } from '../programme/api.ts';
+import { telephones } from '../programme/telephones.ts';
 import type { EtatRdv } from '../programme/programme.ts';
 
 const SERVICE = 'termconnect.service';
@@ -51,6 +52,9 @@ export function phrase(e: Etat): string {
   return 'En attente';
 }
 
+export const date = (s: number) => new Date(s * 1000).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' });
+export const derniere = (s: number | null) => (s ? `dernière connexion le ${date(s)}` : 'jamais connecté');
+
 export async function start(): Promise<number> {
   if (!(await assurerProgramme())) return 1;
   await demander({ type: 'ouvrir' });
@@ -79,5 +83,8 @@ export function stop(): number {
 export async function status(): Promise<number> {
   const etat = await lireEtat();
   console.log(etat?.ouvert ? phrase(etat) : 'Arrêté');
+  const ajoutes = telephones().filter((t) => !t.revoque);
+  if (!ajoutes.length) console.log('Aucun téléphone ajouté. Pour en ajouter un : termconnect pair');
+  for (const t of ajoutes) console.log(`- ${t.nom} : ${derniere(t.derniere)}`);
   return 0;
 }

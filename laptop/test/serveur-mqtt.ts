@@ -8,7 +8,15 @@ import { createWebSocketStream, WebSocketServer } from 'ws';
 export async function serveurMqtt(o: { port?: number; compte?: [string, string]; tls?: { key: string; cert: string } } = {}) {
   const aedes = await Aedes.createBroker({
     authenticate: (_c, u, p, ok) => ok(null, !o.compte || (u === o.compte[0] && p?.toString() === o.compte[1])),
+    authorizeForward: (_c, p) => {
+      if (p.topic.startsWith('$')) return p;
+      const perdu = pertes.includes(0);
+      pertes = pertes.map((n) => n - 1);
+      return perdu ? null : p;
+    },
   });
+  /** Numéros des prochains messages à perdre, à partir de 0. */
+  let pertes: number[] = [];
   const publies: { sujet: string; octets: Buffer; retain: boolean }[] = [];
   const clients: string[] = [];
   aedes.on('publish', (p, c) => c && publies.push({ sujet: p.topic, octets: p.payload as Buffer, retain: p.retain }));
@@ -23,6 +31,7 @@ export async function serveurMqtt(o: { port?: number; compte?: [string, string];
     port,
     publies,
     clients,
+    perdre: (...numeros: number[]) => void (pertes = numeros),
     async fermer() {
       for (const s of ws.clients) s.terminate();
       ws.close();
