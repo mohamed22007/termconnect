@@ -1,5 +1,6 @@
 package io.github.mohamed22007.termconnect.moteur
 
+import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -16,6 +17,7 @@ import io.github.mohamed22007.termconnect.R
 /** Garde l'app en vie pendant une connexion, une reconnexion ou un appairage (AD-4). */
 class ServiceConnexion : Service() {
     private lateinit var reveil: PowerManager.WakeLock
+    private var dernierNumero = 0
 
     override fun onCreate() {
         Moteur.preparer(this)
@@ -26,15 +28,22 @@ class ServiceConnexion : Service() {
     override fun onStartCommand(demande: Intent?, options: Int, numero: Int): Int {
         if (demande?.action == DECONNECTER) Moteur.deconnecter()
         startForeground(NUMERO, notification(this, Moteur.texteNotification), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
-        // Arrêté pendant son démarrage : Android exige quand même startForeground avant.
-        if (!Moteur.serviceVoulu) stopSelf()
+        dernierNumero = numero
+        auPremierPlan = this
+        arreterSiInutile()
         return START_NOT_STICKY
     }
+
+    /** Sans effet si un autre démarrage est déjà demandé : Android tue l'app si on arrête un service avant son startForeground. */
+    private fun arreterSiInutile() { if (!Moteur.serviceVoulu) stopSelf(dernierNumero) }
 
     /** L'app est balayée hors des apps récentes. */
     override fun onTaskRemoved(tache: Intent?) = Moteur.tacheRetiree()
 
-    override fun onDestroy() = reveil.release()
+    override fun onDestroy() {
+        auPremierPlan = null
+        reveil.release()
+    }
 
     override fun onBind(demande: Intent?): IBinder? = null
 
@@ -43,14 +52,17 @@ class ServiceConnexion : Service() {
         private const val CANAL = "connexion"
         private const val DECONNECTER = "deconnecter"
 
+        /** Le service, une fois son démarrage terminé. Seulement sur le fil principal. */
+        @SuppressLint("StaticFieldLeak")
+        private var auPremierPlan: ServiceConnexion? = null
+
         /** Android l'autorise seulement quand l'app est visible. */
         fun demarrer(contexte: Context) {
             contexte.startForegroundService(Intent(contexte, ServiceConnexion::class.java))
         }
 
-        fun arreter(contexte: Context) {
-            contexte.stopService(Intent(contexte, ServiceConnexion::class.java))
-        }
+        /** Pas encore au premier plan : il s'arrêtera lui-même à la fin de son démarrage. */
+        fun arreter(contexte: Context) = contexte.mainExecutor.execute { auPremierPlan?.arreterSiInutile() }
 
         fun actualiser(contexte: Context, texte: String) =
             contexte.getSystemService(NotificationManager::class.java).notify(NUMERO, notification(contexte, texte))
