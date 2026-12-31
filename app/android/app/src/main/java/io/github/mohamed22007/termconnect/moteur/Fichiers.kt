@@ -170,7 +170,9 @@ class Fichiers(
                     date = a.mTime
                     sftp.get(quoter(chemin), ecriture, progression(t, suivi, dejaCompte = t.octets), ChannelSftp.RESUME, t.octets)
                     verifier(t)
-                    if (t.octets < sftp.stat(quoter(chemin)).size) throw IOException("fichier incomplet")
+                    // Même taille et même date qu'au début : sinon, deux versions sont peut-être mélangées.
+                    val fin = sftp.stat(quoter(chemin))
+                    if (t.octets != fin.size || fin.mTime != date) throw IOException("fichier incomplet ou changé")
                 }
                 t.taille = t.octets
                 return
