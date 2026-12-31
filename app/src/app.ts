@@ -12,6 +12,8 @@ export interface Ecran {
   element: HTMLElement;
   /** Le lien, le nom du laptop ou un réglage a changé. */
   etat?(etat: Etat): void;
+  /** L'app revient à l'écran, et l'état vient d'être relu. */
+  visible?(): void;
   /** Bouton Retour d'Android. Renvoie false si l'écran n'a rien à fermer. */
   retour?(): boolean;
   /** L'écran veut finir ce qu'il montre avant de laisser la place à l'accueil. */
@@ -279,7 +281,12 @@ export function demarrer(moteur: Moteur, telephone: Telephone): void {
   // Au retour, l'app est peut-être verrouillée : rien n'est montré avant d'avoir relu l'état.
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) racine.classList.add('masque');
-    else void relire().finally(() => racine.classList.toggle('masque', document.hidden));
+    else {
+      void relire().finally(() => {
+        racine.classList.toggle('masque', document.hidden);
+        if (!document.hidden) courant?.visible?.();
+      });
+    }
   });
 
   void relire();

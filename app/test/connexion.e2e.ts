@@ -83,6 +83,7 @@ test("Champs null enlevés par le pont d'Android : même résultat", () =>
     await page.waitForTimeout(50);
     await page.getByRole('heading', { name: 'Scannez le QR code du laptop' }).waitFor();
     await page.evaluate(() => window.faux.regler({ laptop: 'mohamed-laptop', lien: 'deconnecte' }));
+    await page.getByRole('heading', { name: 'Connexion au laptop…' }).waitFor();
     await page.evaluate(() => window.faux.regler({ lien: 'deconnecte', erreur: undefined }));
     await page.getByRole('heading', { name: 'Déconnecté' }).waitFor();
   }));

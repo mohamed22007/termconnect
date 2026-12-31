@@ -72,9 +72,10 @@ export function creation(ctx: Contexte): Ecran {
     code,
     el('label', { attributs: { for: 'encore' } }, 'Le même code, encore une fois'),
     encore,
+    // Juste sous les champs : visible même avec le clavier ouvert.
+    erreur,
     ctx.etat.verrou.empreintePossible &&
       el('label', 'case', empreinte, el('span', {}, "Ouvrir aussi avec l'empreinte")),
-    erreur,
     valider,
   );
   formulaire.addEventListener('submit', (e) => {
@@ -104,6 +105,7 @@ export function verrou(ctx: Contexte): Ecran {
   const element = el('main', 'plein');
   let horloge = 0;
   let occupe = false;
+  let vueEmpreinte = false;
 
   async function parEmpreinte(): Promise<void> {
     if (occupe) return;
@@ -120,6 +122,7 @@ export function verrou(ctx: Contexte): Ecran {
   }
 
   function montrerEmpreinte(): void {
+    vueEmpreinte = true;
     element.replaceChildren(
       el('div', {}, marque(), titre('Posez votre doigt pour ouvrir'), el('p', 'doux', 'Vos terminaux et vos fichiers sont verrouillés.')),
       bouton(icone('empreinte', 116), 'empreinte', () => void parEmpreinte(), {
@@ -135,6 +138,7 @@ export function verrou(ctx: Contexte): Ecran {
   }
 
   function parCode(raison = ''): void {
+    vueEmpreinte = false;
     const code = champCode('code');
     const erreur = zoneErreur();
     const ouvrir = bouton('Ouvrir', 'bouton', () => {}, { type: 'submit' });
@@ -217,5 +221,12 @@ export function verrou(ctx: Contexte): Ecran {
     if (!document.hidden) void parEmpreinte();
   } else parCode();
 
-  return { element, fermer: () => clearInterval(horloge) };
+  return {
+    element,
+    // Le verrouillage arrive souvent en arrière-plan : l'empreinte est demandée au retour.
+    visible() {
+      if (vueEmpreinte) void parEmpreinte();
+    },
+    fermer: () => clearInterval(horloge),
+  };
 }

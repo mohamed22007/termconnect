@@ -23,7 +23,9 @@ function dessin(type: Fichier['type']): SVGSVGElement {
 export function fichiers(ctx: Contexte): Ecran {
   const chemin = el('bdi', 'chemin mono');
   const contenu = el('div', 'contenu', el('p', 'panneau', 'Chargement…'));
-  const choisis = new Set<string>();
+  /** Fichiers cochés, avec leur ligne. */
+  const choisis = new Map<string, HTMLButtonElement>();
+  let lancement = false;
   let lien: EtatLien | null = null;
   let lecture = 0;
   /** Dossier affiché. Null avant la première lecture. */
@@ -45,7 +47,7 @@ export function fichiers(ctx: Contexte): Ecran {
     const enCours = [...ctx.transferts.values()].filter((t) => t.etat === 'en_cours').length;
     boutonTransferts.textContent = enCours ? `Transferts (${enCours})` : 'Transferts';
     telecharger.textContent = choisis.size ? `Télécharger (${choisis.size})` : 'Télécharger';
-    telecharger.disabled = choisis.size === 0;
+    telecharger.disabled = lancement || choisis.size === 0;
     envoyer.disabled = ici === null;
   }
 
@@ -54,7 +56,7 @@ export function fichiers(ctx: Contexte): Ecran {
     const detail = [f.type === 'dossier' ? 'Dossier' : taille(f.taille), date(f.date)].join(', ');
     const b = bouton(dessin(f.type), 'ligne fichier', () => {
       if (f.type === 'dossier') return void ouvrir(joindre(ici!, f.nom));
-      if (!choisis.delete(f.nom)) choisis.add(f.nom);
+      if (!choisis.delete(f.nom)) choisis.set(f.nom, b);
       b.setAttribute('aria-pressed', String(choisis.has(f.nom)));
       boutons();
     });
@@ -118,24 +120,27 @@ export function fichiers(ctx: Contexte): Ecran {
 
   async function toutTelecharger(): Promise<void> {
     const dossier = ici!;
-    const noms = [...choisis];
-    telecharger.disabled = true;
-    let lances = 0;
-    for (const nom of noms) {
+    lancement = true;
+    boutons();
+    for (const [nom, ligne] of [...choisis]) {
       const chemin = joindre(dossier, nom);
       try {
         const { id } = await ctx.moteur.telecharger({ chemin });
         ctx.memoire.origines.set(id, { sens: 'vers_telephone', chemin });
-        lances++;
+        // Déjà lancé : un nouvel appui ne doit pas le reprendre.
+        choisis.delete(nom);
+        ligne.setAttribute('aria-pressed', 'false');
+        boutons();
       } catch (e) {
         const { code } = rejet(e);
         const raison = code === 'plus_de_place' ? 'Pas assez de place sur le téléphone' : ERREURS[code];
         ctx.message(`${raison} : ${propre(nom)}`);
+        lancement = false;
         boutons();
         return;
       }
     }
-    if (lances) ctx.aller(transferts);
+    ctx.aller(transferts);
   }
 
   async function choisirEtEnvoyer(): Promise<void> {

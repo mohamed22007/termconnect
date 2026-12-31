@@ -20,8 +20,13 @@ export function transferts(ctx: Contexte): Ecran {
   const vide = el('p', 'aide', 'Aucun transfert');
   const lignes = new Map<string, { etat: Transfert['etat']; element: HTMLElement; maj(t: Transfert): void }>();
 
+  const relances = new Set<string>();
+
   async function recommencer(id: string): Promise<void> {
-    const origine = ctx.memoire.origines.get(id)!;
+    const origine = ctx.memoire.origines.get(id);
+    // Déjà en train de repartir : le deuxième appui ne fait rien.
+    if (!origine || relances.has(id)) return;
+    relances.add(id);
     try {
       const recu =
         origine.sens === 'vers_telephone'
@@ -34,6 +39,8 @@ export function transferts(ctx: Contexte): Ecran {
       if (ancien && ctx.actif) montrer(ancien);
     } catch (e) {
       ctx.message(ERREURS[rejet(e).code]);
+    } finally {
+      relances.delete(id);
     }
   }
 

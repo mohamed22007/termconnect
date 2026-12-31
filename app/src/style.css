@@ -366,6 +366,23 @@ button {
   }
 }
 
+/* Clavier ouvert : garder la place pour les champs et leur erreur. */
+@media (max-height: 520px) {
+  .plein {
+    padding-top: 12px;
+    gap: 12px;
+  }
+
+  .plein:has(.code) .marque,
+  .plein:has(.code) .doux {
+    display: none;
+  }
+
+  .plein:has(.code) h1 {
+    font-size: 24px;
+  }
+}
+
 /* Onglets */
 
 .cadre {

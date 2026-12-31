@@ -170,6 +170,48 @@ test('E06-REQ-10 : pas assez de place, dit avant de commencer', () =>
     await capture(page, '5-place');
   }));
 
+test('Appuis répétés : aucun fichier ne part deux fois', () =>
+  avecApp({ etat: CONNECTE }, async (page) => {
+    await ouvrir(page);
+    await ligne(page, 'notes.md').click();
+    await ligne(page, 'rapport.pdf').click();
+    // Le premier part, le deuxième est retenu, pendant que la progression arrive.
+    await page.evaluate(() => {
+      const vrai = window.faux.moteur.telecharger;
+      let n = 0;
+      window.faux.moteur.telecharger = async (o) => {
+        if (n++ === 0) return vrai(o);
+        await new Promise<void>((suite) => ((window as never as { laisser: () => void }).laisser = suite));
+        window.faux.moteur.telecharger = vrai;
+        window.faux.echouer('telecharger', 'plus_de_place');
+        return vrai(o);
+      };
+    });
+    await page.getByRole('button', { name: 'Télécharger (2)' }).click();
+    const reste = page.getByRole('button', { name: 'Télécharger (1)' });
+    await reste.waitFor();
+    await transfert(page, { id: 'autre', octets: 10 });
+    await page.waitForTimeout(50);
+    assert.equal(await reste.isDisabled(), true);
+    await page.evaluate(() => (window as never as { laisser: () => void }).laisser());
+    await page.getByText('Pas assez de place sur le téléphone : rapport.pdf').waitFor();
+    assert.equal(await ligne(page, 'notes.md').getAttribute('aria-pressed'), 'false');
+    await reste.click();
+    await titre(page, 'Transferts');
+    const chemins = (await appels(page, 'telecharger')).map((a) => (a as { chemin: string }).chemin);
+    assert.equal(chemins.filter((c) => c.endsWith('notes.md')).length, 1);
+
+    // « Recommencer », deux fois de suite.
+    const t = (await page.evaluate(() => window.faux.moteur.transferts())).transferts.find((x) => x.nom === 'notes.md')!;
+    await transfert(page, { ...t, etat: 'erreur', erreur: 'transfert_interrompu' });
+    await page.getByRole('button', { name: 'Recommencer notes.md à zéro' }).evaluate((b: HTMLElement) => {
+      b.click();
+      b.click();
+    });
+    await page.getByRole('progressbar', { name: 'notes.md' }).waitFor();
+    assert.equal((await appels(page, 'telecharger')).length, chemins.length + 1);
+  }));
+
 test('E06-REQ-11 : envoi dans le dossier ouvert, ou rien de choisi', () =>
   avecApp({ etat: CONNECTE }, async (page) => {
     await ouvrir(page);

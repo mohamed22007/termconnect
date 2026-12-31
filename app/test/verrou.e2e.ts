@@ -72,6 +72,61 @@ test('E07-REQ-03 : empreinte devenue indisponible, le code est demandé', async 
   });
 });
 
+test("E07-REQ-02 : verrouillée en arrière-plan, l'empreinte est demandée une fois au retour", () =>
+  avecApp({ etat: { ...CONNECTE, verrou: { codeCree: true, ouvert: true, empreinteActive: true } } }, async (page) => {
+    const cacher = (oui: boolean) =>
+      page.evaluate((c) => {
+        Object.defineProperty(document, 'hidden', { value: c, configurable: true });
+        document.dispatchEvent(new Event('visibilitychange'));
+      }, oui);
+    await page.getByRole('button', { name: /^projet/ }).waitFor();
+    await cacher(true);
+    await page.evaluate(() => window.faux.verrouiller());
+    await page.waitForTimeout(50);
+    assert.equal((await appels(page, 'ouvrirAvecEmpreinte')).length, 0);
+    await page.evaluate(() => window.faux.echouer('ouvrirAvecEmpreinte', 'annule'));
+    await cacher(false);
+    await page.getByRole('heading', { name: 'Posez votre doigt pour ouvrir' }).waitFor();
+    await page.waitForTimeout(50);
+    assert.equal((await appels(page, 'ouvrirAvecEmpreinte')).length, 1);
+    // Après une annulation, un changement du lien ne redemande rien. Le bouton, si.
+    await page.evaluate(() => window.faux.regler({ lien: 'reconnexion' }));
+    await page.waitForTimeout(50);
+    assert.equal((await appels(page, 'ouvrirAvecEmpreinte')).length, 1);
+    await page.getByRole('button', { name: "Déverrouiller avec l'empreinte" }).click();
+    await page.waitForTimeout(50);
+    assert.equal((await appels(page, 'ouvrirAvecEmpreinte')).length, 2);
+  }));
+
+test('Clavier ouvert : le champ et son erreur restent visibles', () =>
+  avecApp(
+    {},
+    async (page) => {
+      const dansEcran = async (texte: string) => {
+        for (const boite of [await page.locator(':focus').boundingBox(), await page.getByText(texte).boundingBox()]) {
+          assert.ok(boite && boite.y >= 0 && boite.y + boite.height <= 400, `${texte} : ${JSON.stringify(boite)}`);
+        }
+      };
+      await page.getByLabel('Code, 6 chiffres au moins').fill('123456');
+      await page.getByLabel('Le même code, encore une fois').fill('1');
+      await page.keyboard.press('Enter');
+      await capture(page, '7-creation-clavier');
+      await dansEcran('Les deux codes sont différents');
+      await page.evaluate(() => window.faux.regler({ laptop: 'l', verrou: { codeCree: true, ouvert: false, empreinteActive: false, empreintePossible: true } }));
+      const code = page.getByLabel('Code', { exact: true });
+      await code.fill('999999');
+      await page.keyboard.press('Enter');
+      await page.getByText('Mauvais code').waitFor();
+      await capture(page, '7-code-clavier');
+      await dansEcran('Mauvais code');
+      await page.getByRole('button', { name: 'Code oublié' }).click();
+      await capture(page, '7-oublie-clavier');
+      const boite = (await page.getByRole('dialog').boundingBox())!;
+      assert.ok(boite.y >= 0 && boite.y + boite.height <= 400);
+    },
+    { viewport: { width: 360, height: 400 } },
+  ));
+
 test('E07-REQ-04 : mauvais code, puis attente', () =>
   avecApp({ etat: { ...CONNECTE, verrou: FERME } }, async (page) => {
     const champ = page.getByLabel('Code', { exact: true });
