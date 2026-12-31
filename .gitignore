@@ -1,0 +1,24 @@
+# Outils de travail : restent sur ce laptop, jamais publiés
+.claude/
+CLAUDE.md
+CLAUDE.local.md
+AGENTS.md
+_bmad/
+_bmad-output/
+.bmad-*
+.v6-v7-migration-backup-*/
+skills-lock.json
+
+# Secrets : jamais dans le dépôt
+*.jks
+*.keystore
+*.p12
+.env
+.env.*
+
+# Fichiers générés
+node_modules/
+dist/
+build/
+*.apk
+*.deb
