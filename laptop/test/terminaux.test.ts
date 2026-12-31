@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { analyser, estLibre } from '../src/commandes/terminaux.ts';
+import { analyser, estLibre, lisible } from '../src/commandes/terminaux.ts';
 
 test('E05-REQ-02 : la liste garde les accents, les espaces et les retours à la ligne', () => {
   const sortie = '$0\t2\t10\t0\tbash\t/home/é a\tb\n$12\t0\t11\tnotes\tnpm\t/tmp/x\ny\n';
@@ -16,4 +16,8 @@ test('E05-REQ-13 : un script bash n’est pas un shell libre', () => {
   assert.equal(estLibre('bash', '42', stat(42)), true);
   assert.equal(estLibre('bash', '42', stat(77)), false);
   assert.equal(estLibre('npm', '42', stat(42)), false);
+});
+
+test('list : un nom de dossier ne peut pas agir sur le terminal', () => {
+  assert.equal(lisible('/tmp/é \x1b]0;titre\x07\x1b[31m\n\x9b'), '/tmp/é ?]0;titre??[31m??');
 });
