@@ -1,5 +1,7 @@
 import type { Contexte, Ecran } from '../app.ts';
-import { el, titre } from '../dom.ts';
+import { fichiers } from './fichiers.ts';
+import { terminaux } from './terminaux.ts';
 
-/** Écran provisoire. */
-export const accueil = (_: Contexte): Ecran => ({ element: el('main', 'plein', titre('Term Connect')) });
+/** Reprend le dernier onglet ouvert. */
+export const accueil = (ctx: Contexte): Ecran =>
+  ctx.memoire.onglet === 'fichiers' ? fichiers(ctx) : terminaux(ctx);
