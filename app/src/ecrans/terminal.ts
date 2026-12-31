@@ -111,11 +111,22 @@ function ouvrir(ctx: Contexte, id: string, nom: string): Ecran {
   }
   let compose = false;
 
+  /**
+   * Le texte du clavier à l'écran, de la dictée et des suggestions est lu dans `input`.
+   * xterm compare le champ juste après la touche : la lettre arrive parfois plus tard, et se perd.
+   */
   function ecouterClavier(champ: HTMLTextAreaElement): void {
-    let touche = false;
+    xterm.attachCustomKeyEventHandler((e) => compose || !e.isTrusted || e.keyCode !== 229);
+    /** Dernière touche enfoncée. En tapant vite, la suivante descend avant que celle-ci remonte. */
+    let touche: string | null = null;
     let finMot = false;
-    champ.addEventListener('keydown', (e) => (touche ||= e.isTrusted));
-    champ.addEventListener('keyup', () => (touche = false));
+    champ.addEventListener('keydown', (e) => {
+      // 229 : clavier à l'écran, le texte arrive seulement avec `input`.
+      if (e.isTrusted) touche = e.keyCode === 229 ? null : e.code;
+    });
+    champ.addEventListener('keyup', (e) => {
+      if (e.code === touche) touche = null;
+    });
     champ.addEventListener('compositionstart', () => (compose = true));
     champ.addEventListener('compositionend', () => {
       compose = false;
@@ -129,8 +140,10 @@ function ouvrir(ctx: Contexte, id: string, nom: string): Ecran {
         if (ctrl && e.data) setTimeout(finirMot);
         return;
       }
-      // Texte inséré sans touche (dictée, suggestion) : xterm l'ignore quand TalkBack est pris en charge.
-      if (e.inputType === 'insertText' && e.data && !touche && !finMot) xterm.input(e.data);
+      if (touche !== null || finMot) return;
+      if (e.inputType === 'insertText' && e.data) xterm.input(e.data);
+      else if (e.inputType === 'deleteContentBackward') xterm.input('\x7f');
+      else if (e.inputType === 'insertLineBreak') xterm.input('\r');
     });
   }
 
