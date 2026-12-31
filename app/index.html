@@ -2,17 +2,18 @@
 <html lang="fr">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <!-- Rien ne vient d'Internet : la page ne peut charger que ses propres fichiers. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
     <meta name="theme-color" content="#0e2a30" />
     <title>Term Connect</title>
     <link rel="icon" href="/logo.svg" />
   </head>
   <body>
-    <main>
-      <img src="/logo.svg" alt="" width="160" height="160" />
-      <h1>Term Connect</h1>
-      <p>Version <span id="version"></span></p>
-    </main>
+    <div id="racine"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
