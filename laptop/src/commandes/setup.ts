@@ -112,6 +112,12 @@ export async function setup(o: Outils): Promise<number> {
     partagerTerminaux(o.bashrc, partager);
     ecrireVeille(o.chemin, { automatique, ecran_ferme });
     o.dire('\nPréparation terminée.');
+    if (partager && !partage) {
+      o.dire(
+        'Les terminaux déjà ouverts ne sont pas partagés. Fermez-les et ouvrez-en de nouveaux,\n' +
+          'ou tapez « exec bash » dans chacun.',
+      );
+    }
     if (refus.length) o.dire(`Ce qui ne marchera pas :\n${refus.map((r) => `- ${r}`).join('\n')}`);
 
     o.dire(

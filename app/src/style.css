@@ -718,10 +718,35 @@ nav {
   background: var(--nuit);
 }
 
+.defile {
+  height: 100%;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  overflow-anchor: none;
+  touch-action: pan-y;
+}
+
+/* Une application comme vim reçoit le geste : rien ne défile ici. */
+.defile.distant {
+  overflow: hidden;
+  touch-action: none;
+}
+
+.defile.distant .historique {
+  display: none;
+}
+
+.historique {
+  color: #e6f1ef;
+  font: 14px 'JetBrains Mono', monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+
 .xterm-boite {
   height: 100%;
   overflow: hidden;
-  touch-action: none;
 }
 
 .touches,

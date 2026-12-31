@@ -1,6 +1,6 @@
 import { send, suivi } from './commandes/send.ts';
 import { setup } from './commandes/setup.ts';
-import { attacherId, fermer, list, nouveau, open } from './commandes/terminaux.ts';
+import { attacherId, fermer, historique, list, nouveau, open } from './commandes/terminaux.ts';
 import { outils } from './systeme.ts';
 
 // Remplacé par le numéro du tag au moment de la construction.
@@ -46,6 +46,7 @@ const COMMANDES: Record<string, (args: string[]) => number | Promise<number>> = 
   _nouveau: nouveau,
   _attacher: attacherId,
   _fermer: fermer,
+  _historique: historique,
   _suivi: suivi,
 };
 

@@ -3,6 +3,7 @@ import { Terminal as Xterm } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
 import { rejet, type Contexte, type Ecran, type Fabrique } from '../app.ts';
 import { bouton, el, icone, titre } from '../dom.ts';
+import { decalage, decompresser, lireLigne, type Style } from '../historique.ts';
 import type { Etat, EtatLien } from '../moteur.ts';
 import { depuisBase64, texteVersBase64, versBase64 } from '../octets.ts';
 import { ERREURS, erreurConnexion, propre } from '../textes.ts';
@@ -44,6 +45,9 @@ function ouvrir(ctx: Contexte, id: string, nom: string): Ecran {
   xterm.parser.registerOscHandler(52, () => true);
 
   const ecran = el('div', 'xterm-boite');
+  // Les anciennes lignes, juste au-dessus de l'écran en direct : Android fait défiler les deux ensemble, sans réseau.
+  const passe = el('div', 'historique');
+  const defile = el('div', 'defile distant', passe, ecran);
   const entete = titre(propre(nom));
   const dossier = el('bdi', 'mono fin');
   const bandeau = el('div', { classe: 'bandeau', attributs: { role: 'status' } });
@@ -64,6 +68,7 @@ function ouvrir(ctx: Contexte, id: string, nom: string): Ecran {
   let file: { attente: string[]; occupee: boolean } = { attente: [], occupee: false };
   async function ecrire(donnees: string): Promise<void> {
     if (canal === null) return;
+    defile.scrollTop = defile.scrollHeight;
     const cible = canal;
     const f = file;
     f.attente.push(donnees);
@@ -208,6 +213,7 @@ function ouvrir(ctx: Contexte, id: string, nom: string): Ecran {
       xterm.reset();
       for (const s of avance) if (s.canal === canal) xterm.write(depuisBase64(s.donnees));
       redimensionner();
+      prevoirHistorique();
       // Le bouton « Réessayer » a disparu avec le focus.
       if (document.activeElement === document.body) xterm.focus();
     } catch (e) {
@@ -220,6 +226,99 @@ function ouvrir(ctx: Contexte, id: string, nom: string): Ecran {
     }
   }
 
+  // Historique local. Tant qu'il n'est pas arrivé, ou si une application gère l'écran, le geste va au laptop.
+  let anciennes: string[] = [];
+  let style: Style = {};
+  let ancienLaptop = false;
+  let lecture = false;
+  let sale = false;
+  let prevue = 0;
+  let premiereSortie = 0;
+
+  const enBas = () => defile.scrollTop + defile.clientHeight >= defile.scrollHeight - 4;
+
+  function dessiner(texte: string): HTMLElement {
+    const lu = lireLigne(texte, style);
+    style = lu.style;
+    const ligne = el('div');
+    for (const m of lu.morceaux) {
+      const s = m.style;
+      if (!Object.values(s).some(Boolean)) {
+        ligne.append(m.texte);
+        continue;
+      }
+      const bout = el('span', {}, m.texte);
+      const texteCouleur = s.inverse ? (s.fond ?? '#08191d') : s.texte;
+      const fond = s.inverse ? (s.texte ?? '#e6f1ef') : s.fond;
+      if (texteCouleur) bout.style.color = texteCouleur;
+      if (fond) bout.style.backgroundColor = fond;
+      if (s.gras) bout.style.fontWeight = '700';
+      if (s.pale) bout.style.opacity = '0.6';
+      if (s.italique) bout.style.fontStyle = 'italic';
+      if (s.souligne || s.barre) bout.style.textDecoration = `${s.souligne ? 'underline' : ''} ${s.barre ? 'line-through' : ''}`;
+      if (s.cache) bout.style.visibility = 'hidden';
+      ligne.append(bout);
+    }
+    // Une ligne vide garde sa hauteur.
+    if (!ligne.textContent) ligne.append('\u00a0');
+    return ligne;
+  }
+
+  function ranger(recues: string[]): void {
+    const suivre = enBas();
+    const parties = decalage(anciennes, recues);
+    if (parties < 0) {
+      // Tout refaire ferait sauter le texte en cours de lecture : attendre le retour en bas.
+      if (!suivre) return void (sale = true);
+      style = {};
+      passe.replaceChildren(...recues.map(dessiner));
+      anciennes = recues;
+    } else {
+      passe.append(...recues.slice(anciennes.length - parties).map(dessiner));
+      if (suivre) {
+        for (let i = 0; i < parties; i++) passe.firstChild!.remove();
+        anciennes = recues;
+      } else anciennes = [...anciennes.slice(0, parties), ...recues];
+    }
+    if (suivre) defile.scrollTop = defile.scrollHeight;
+  }
+
+  async function lireHistorique(): Promise<void> {
+    premiereSortie = 0;
+    if (ancienLaptop || !ctx.actif || canal === null) return;
+    if (lecture) return void (sale = true);
+    lecture = true;
+    sale = false;
+    try {
+      const h = await ctx.moteur.historique({ id });
+      const recues = h.plein ? [] : await decompresser(depuisBase64(h.lignes));
+      if (!ctx.actif) return;
+      const change = defile.classList.contains('distant') !== h.plein;
+      defile.classList.toggle('distant', h.plein);
+      if (h.plein) return;
+      if (change) defile.scrollTop = defile.scrollHeight;
+      ranger(recues);
+    } catch (e) {
+      if (rejet(e).code === 'version') ancienLaptop = true;
+    } finally {
+      lecture = false;
+      if (sale && enBas()) prevoirHistorique();
+    }
+  }
+
+  /** Quand la sortie se calme, ou toutes les 2 secondes si elle continue. */
+  function prevoirHistorique(): void {
+    if (ancienLaptop) return;
+    const maintenant = performance.now();
+    premiereSortie ||= maintenant;
+    clearTimeout(prevue);
+    prevue = window.setTimeout(() => void lireHistorique(), Math.max(0, Math.min(300, premiereSortie + 2000 - maintenant)));
+  }
+
+  defile.addEventListener('scroll', () => {
+    if (sale && !lecture && enBas()) prevoirHistorique();
+  }, { passive: true });
+
   function partir(raison?: keyof typeof ERREURS): void {
     if (!ctx.actif) return;
     const texte = raison && ERREURS[raison];
@@ -230,6 +329,9 @@ function ouvrir(ctx: Contexte, id: string, nom: string): Ecran {
   function redimensionner(): void {
     if (!pret || !ecran.clientWidth || !ecran.clientHeight) return;
     ajuster.fit();
+    // La même hauteur de ligne que l'écran en direct.
+    const lignes = ecran.querySelector('.xterm-screen');
+    if (lignes) passe.style.lineHeight = `${lignes.clientHeight / xterm.rows}px`;
     const nouvelle = `${xterm.cols}x${xterm.rows}`;
     if (canal === null || nouvelle === taille) return;
     taille = nouvelle;
@@ -237,8 +339,10 @@ function ouvrir(ctx: Contexte, id: string, nom: string): Ecran {
   }
 
   ctx.sur('sortie', (s) => {
-    if (s.canal === canal) xterm.write(depuisBase64(s.donnees));
-    else if (ouverture) avance.push(s);
+    if (s.canal === canal) {
+      xterm.write(depuisBase64(s.donnees));
+      prevoirHistorique();
+    } else if (ouverture) avance.push(s);
   });
   ctx.sur('canalFerme', (c) => {
     if (c.canal !== canal) return;
@@ -271,13 +375,13 @@ function ouvrir(ctx: Contexte, id: string, nom: string): Ecran {
     }
   }
 
-  // xterm ne suit pas le doigt. tmux garde l'historique et attend la molette.
+  // Pour vim ou less, et avant l'arrivée de l'historique : le geste devient une molette pour tmux.
   let doigt: number | null = null;
   ecran.addEventListener('touchstart', (e) => (doigt = e.touches.length === 1 ? e.touches[0]!.clientY : null), { passive: true });
   ecran.addEventListener(
     'touchmove',
     (e) => {
-      if (doigt === null) return;
+      if (doigt === null || !defile.classList.contains('distant')) return;
       e.preventDefault();
       // Sans souris, xterm changerait la molette en flèches : elles rappelleraient d'anciennes commandes.
       if (xterm.modes.mouseTrackingMode === 'none' && xterm.buffer.active.type === 'alternate') return;
@@ -344,7 +448,7 @@ function ouvrir(ctx: Contexte, id: string, nom: string): Ecran {
         bouton(icone('fermer'), 'rond-bouton', () => void fermerTerminal(ctx, id), { 'aria-label': 'Fermer ce terminal' }),
       ),
       bandeau,
-      el('main', 'xterm-zone', ecran),
+      el('main', 'xterm-zone', defile),
       lettres,
       clavier,
     ),
@@ -355,6 +459,7 @@ function ouvrir(ctx: Contexte, id: string, nom: string): Ecran {
     },
     fermer() {
       clearTimeout(minuteur);
+      clearTimeout(prevue);
       observateur.disconnect();
       if (canal !== null) ctx.moteur.detacher({ canal }).catch(() => {});
       canal = null;

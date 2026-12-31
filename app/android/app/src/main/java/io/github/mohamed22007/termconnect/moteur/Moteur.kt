@@ -336,6 +336,7 @@ object Moteur {
     fun terminaux() = avecOutils { it.terminaux.lister() }
     fun creerTerminal() = avecOutils { it.terminaux.creer(it.ssh) }
     fun fermerTerminal(id: String, forcer: Boolean) = avecOutils { it.terminaux.fermer(it.ssh, id, forcer) }
+    fun historique(id: String) = avecOutils { it.terminaux.historique(it.ssh, id) }
     fun ouvrirTerminal(id: String, colonnes: Int, lignes: Int) = avecOutils { it.terminaux.ouvrir(id, colonnes, lignes) }
 
     /** Une coupure en cours n'empêche pas d'écrire : le lien garde les octets. */

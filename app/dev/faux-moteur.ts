@@ -16,7 +16,7 @@ import type {
   Terminal,
   Transfert,
 } from '../src/moteur.ts';
-import { depuisBase64, texteVersBase64 } from '../src/octets.ts';
+import { depuisBase64, texteVersBase64, versBase64 } from '../src/octets.ts';
 import type { Telephone } from '../src/telephone.ts';
 
 interface Depart {
@@ -79,6 +79,7 @@ let terminaux: Terminal[] = [
   { id: '$2', nom: 'bash', dossier: '/home/mohamed', commande: 'bash', libre: true, attaches: 1 },
 ];
 let canal: { nom: string; id: string } | null = null;
+let passe = { plein: false, texte: Array.from({ length: 200 }, (_, i) => `ancienne ligne ${i + 1}`).join('\n') };
 const transferts = new Map<string, Transfert>();
 
 const ecoutes: { [K in keyof Evenements]?: Set<(e: Evenements[K]) => void> } = {};
@@ -225,6 +226,12 @@ const methodes: Omit<Moteur, 'addListener'> = {
     if (auto) ecrireSortie(new TextDecoder().decode(depuisBase64(o.donnees)).replaceAll('\r', '\r\n$ ').replaceAll('\x7f', '\b \b'));
   },
   async redimensionner() {},
+  async historique() {
+    exigerLien();
+    if (passe.plein || !passe.texte) return { plein: passe.plein, lignes: '' };
+    const flux = new Blob([passe.texte]).stream().pipeThrough(new CompressionStream('gzip'));
+    return { plein: false, lignes: versBase64(new Uint8Array(await new Response(flux).arrayBuffer())) };
+  },
   async detacher() {
     canal = null;
   },
@@ -318,6 +325,10 @@ export const faux = {
     listeChangee();
   },
   sortie: ecrireSortie,
+  historiqueEst(texte: string, plein = false) {
+    passe = { plein, texte };
+    ecrireSortie('\x1b[0m');
+  },
   fermerCanal(raison: CodeErreur) {
     if (canal) emettre('canalFerme', { canal: canal.nom, raison });
     canal = null;

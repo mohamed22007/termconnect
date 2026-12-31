@@ -122,6 +122,8 @@ class MoteurPlugin : Plugin() {
     @PluginMethod fun fermerTerminal(call: PluginCall) =
         repondre(call) { rien { Moteur.fermerTerminal(call.texte("id"), call.getBoolean("forcer") == true) } }
 
+    @PluginMethod fun historique(call: PluginCall) = repondre(call) { Moteur.historique(call.texte("id")) }
+
     @PluginMethod fun ouvrirTerminal(call: PluginCall) = bassin.execute {
         try {
             val canal = Moteur.ouvrirTerminal(call.texte("id"), call.entier("colonnes"), call.entier("lignes"))

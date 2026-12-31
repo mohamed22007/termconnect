@@ -275,23 +275,103 @@ test('Séquences dangereuses : ni lien, ni page, ni presse-papiers, ni réponse'
     { permissions: ['clipboard-read', 'clipboard-write'] },
   ));
 
-test('Glisser le doigt : molette pour tmux, jamais de flèches vers bash', () =>
+/** Un vrai geste : Chrome fait défiler lui-même, comme Android. */
+async function glisser(page: Page, distance: number): Promise<void> {
+  const cdp = await page.context().newCDPSession(page);
+  const depart = distance > 0 ? 200 : 500;
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 200, y: depart }] });
+  for (let i = 1; i <= 10; i++) {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 200, y: depart + (distance * i) / 10 }] });
+    await page.waitForTimeout(16);
+  }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  // L'élan continue après le doigt : attendre 200 ms sans mouvement.
+  await page.evaluate(async () => {
+    const d = document.querySelector('.defile')!;
+    for (let calme = 0, avant = -1; calme < 4; avant = d.scrollTop) {
+      await new Promise((ok) => setTimeout(ok, 50));
+      calme = d.scrollTop === avant ? calme + 1 : 0;
+    }
+  });
+}
+const position = (page: Page) => page.locator('.defile').evaluate((d) => ({ haut: d.scrollTop, reste: d.scrollHeight - d.clientHeight - d.scrollTop }));
+const historiquePret = (page: Page, texte: string) =>
+  page.waitForFunction((t) => !document.querySelector('.defile.distant') && document.querySelector('.historique')?.textContent?.includes(t), texte);
+
+test('Glisser le doigt dans vim ou less : molette pour tmux, jamais de flèches vers bash', () =>
   avecApp({ etat: CONNECTE }, async (page) => {
+    await page.evaluate(() => window.faux.historiqueEst('', true));
     await ouvrir(page);
-    const cdp = await page.context().newCDPSession(page);
-    const glisser = async () => {
-      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 200, y: 300 }] });
-      for (let y = 320; y <= 420; y += 20) {
-        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 200, y }] });
-      }
-      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-      await page.waitForTimeout(100);
-    };
-    await glisser();
+    await page.waitForTimeout(500);
+    await glisser(page, 120);
     assert.equal(await ecrit(page), '');
     // tmux avec la souris active, en mode SGR : 64 est la molette vers le haut.
     await page.evaluate(() => window.faux.sortie('\x1b[?1002h\x1b[?1006h'));
     await page.waitForTimeout(50);
-    await glisser();
+    await glisser(page, 120);
+    assert.match(await ecrit(page), /^(\x1b\[<64;\d+;\d+M)+$/);
+  }));
+
+test('Historique : le doigt fait défiler sans rien demander au laptop, même réseau coupé', () =>
+  avecApp({ etat: CONNECTE }, async (page) => {
+    await ouvrir(page);
+    await page.evaluate(() => window.faux.sortie('\x1b[?1002h\x1b[?1006h'));
+    await historiquePret(page, 'ancienne ligne 200');
+    assert.ok((await position(page)).reste <= 4, 'ouvert en bas');
+    await page.waitForTimeout(600); // la lecture demandée par la dernière sortie
+    await page.evaluate(() => window.faux.regler({ lien: 'reconnexion' }));
+    const demandes = await page.evaluate(() => window.faux.appels.length);
+    await glisser(page, 300);
+    const p = await position(page);
+    assert.ok(p.reste > 200, `a défilé de ${p.reste}`);
+    await capture(page, '4-historique');
+    for (let i = 0; i < 5 && (await position(page)).reste > 4; i++) await glisser(page, -400);
+    assert.ok((await position(page)).reste <= 4, 'revenu en bas');
+    // Le bandeau « Reconnexion » change la taille : seul appel permis.
+    const faits = await page.evaluate((n) => window.faux.appels.slice(n).map((x) => x.methode), demandes);
+    assert.deepEqual(faits.filter((m) => m !== 'redimensionner'), []);
+  }));
+
+test('Historique : la lecture ne saute pas, et une touche ramène en bas', () =>
+  avecApp({ etat: CONNECTE }, async (page) => {
+    await ouvrir(page);
+    await historiquePret(page, 'ancienne ligne 200');
+    await glisser(page, 300);
+    const avant = await position(page);
+    // 50 lignes parties du haut, 50 nouvelles en bas.
+    await page.evaluate(() => window.faux.historiqueEst(Array.from({ length: 200 }, (_, i) => `ancienne ligne ${i + 51}`).join('\n')));
+    await historiquePret(page, 'ancienne ligne 250');
+    assert.equal((await position(page)).haut, avant.haut);
+    // Un contenu tout autre attend le retour en bas.
+    await page.evaluate(() => window.faux.historiqueEst('tout neuf'));
+    await page.waitForTimeout(600);
+    assert.equal((await position(page)).haut, avant.haut);
+    await page.keyboard.type('l');
+    await historiquePret(page, 'tout neuf');
+    assert.ok((await position(page)).reste <= 4);
+    assert.equal(await page.locator('.historique > div').count(), 1);
+  }));
+
+test('Historique : affiché comme du texte, et effacé de la page au verrouillage', () =>
+  avecApp({ etat: CONNECTE }, async (page) => {
+    await page.evaluate(() => window.faux.historiqueEst('<img src=x onerror="window.pirate=1">\n\x1b[31mrouge\x1b[0m\n' + 'x'.repeat(300)));
+    await ouvrir(page);
+    await historiquePret(page, '<img src=x');
+    assert.equal(await page.locator('.historique img').count(), 0);
+    assert.equal(await page.locator('.historique span').evaluate((s) => getComputedStyle(s).color), 'rgb(204, 0, 0)');
+    await verifierTaille(page);
+    await page.evaluate(() => window.faux.verrouiller());
+    await page.waitForFunction(() => !document.documentElement.textContent!.includes('rouge'));
+  }));
+
+test('Historique : un laptop trop ancien garde la molette', () =>
+  avecApp({ etat: CONNECTE }, async (page) => {
+    await page.evaluate(() => window.faux.echouer('historique', 'version'));
+    await ouvrir(page);
+    await page.waitForTimeout(500);
+    await page.evaluate(() => window.faux.sortie('\x1b[?1002h\x1b[?1006h'));
+    await page.waitForTimeout(500);
+    assert.equal((await appels(page, 'historique')).length, 1);
+    await glisser(page, 120);
     assert.match(await ecrit(page), /^(\x1b\[<64;\d+;\d+M)+$/);
   }));

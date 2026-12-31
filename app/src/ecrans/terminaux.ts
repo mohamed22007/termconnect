@@ -27,7 +27,7 @@ export async function fermerTerminal(ctx: Contexte, id: string): Promise<void> {
 
 export function terminaux(ctx: Contexte): Ecran {
   const liste = el('ul', 'liste');
-  const vide = el('div', 'panneau', el('h2', {}, 'Aucun terminal'), el('p', {}, 'Créez un terminal ici, ou ouvrez-en un sur le laptop.'));
+  const vide = el('div', 'panneau', el('h2', {}, 'Aucun terminal'), el('p', {}, 'Créez un terminal ici, ou ouvrez-en un nouveau sur le laptop. Ceux ouverts avant « termconnect setup » ne sont pas partagés.'));
   const contenu = el('div', 'contenu', el('p', 'panneau', 'Chargement…'));
   const lignes = new Map<string, { element: HTMLLIElement; maj(t: Terminal): void }>();
   let lien: EtatLien | null = null;

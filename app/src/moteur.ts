@@ -94,6 +94,11 @@ export interface Moteur {
   ouvrirTerminal(o: { id: string; colonnes: number; lignes: number }): Promise<{ canal: string }>;
   ecrire(o: { canal: string; donnees: string }): Promise<void>;
   redimensionner(o: { canal: string; colonnes: number; lignes: number }): Promise<void>;
+  /**
+   * Les lignes au-dessus de l'écran, en gzip. `plein` : une application comme vim gère l'écran.
+   * Rejet `version` si le programme du laptop est trop ancien.
+   */
+  historique(o: { id: string }): Promise<{ plein: boolean; lignes: string }>;
   /** Quitte l'écran du terminal, sans le fermer. */
   detacher(o: { canal: string }): Promise<void>;
 

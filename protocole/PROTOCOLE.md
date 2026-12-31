@@ -93,8 +93,9 @@ Une ligne = un JSON. L'app n'appelle jamais tmux.
 | Commande | Effet |
 | --- | --- |
 | `termconnect list --json --suivre` | Une ligne `{"terminaux":[{"id":"$3","nom":"…","dossier":"/…","commande":"bash","libre":true,"attaches":1}]}` au début, puis à chaque changement |
-| `termconnect _nouveau` | Crée un terminal dans le dossier personnel. Répond `{"id":"$4"}` |
+| `termconnect _nouveau` | Crée un terminal dans le dossier personnel, et l'affiche dans une fenêtre du PC si une session graphique est ouverte. Répond `{"id":"$4"}` |
 | `termconnect _attacher <id>` | À lancer avec un pty : affiche le terminal. Code 3 : terminal inconnu ou fermé |
+| `termconnect _historique <id>` | `{"plein":false,"lignes":"…"}` : les 2000 dernières lignes sorties par le haut de l'écran, avec leurs couleurs, en gzip puis base64. `plein` : une application (vim, less) gère l'écran ou la souris, `lignes` est vide. Un laptop en 0.3.0 ne répond rien |
 | `termconnect _fermer <id> [--forcer]` | `{"ferme":true}` ou `{"ferme":false,"commande":"npm"}` si une commande tourne |
 | `termconnect _suivi` | Canal permanent, dans les deux sens, voir plus bas. `<id du téléphone>` en argument |
 

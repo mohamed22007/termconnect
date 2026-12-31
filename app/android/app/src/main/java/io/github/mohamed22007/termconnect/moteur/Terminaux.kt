@@ -48,6 +48,13 @@ class Terminaux(
 
     fun creer(ssh: Ssh) = JSONObject(ssh.executer("termconnect _nouveau"))
 
+    fun historique(ssh: Ssh, id: String): JSONObject {
+        val reponse = ssh.executer("termconnect _historique ${citer(id)}")
+        // Vide : le programme du laptop ne connaît pas cette commande, ou le terminal vient de se fermer.
+        if (reponse.isBlank()) throw Erreur(if (ssh.meurt()) CodeErreur.non_connecte else CodeErreur.version)
+        return JSONObject(reponse)
+    }
+
     fun fermer(ssh: Ssh, id: String, forcer: Boolean) {
         val r = JSONObject(ssh.executer("termconnect _fermer ${citer(id)}" + if (forcer) " --forcer" else ""))
         if (!r.getBoolean("ferme")) {
