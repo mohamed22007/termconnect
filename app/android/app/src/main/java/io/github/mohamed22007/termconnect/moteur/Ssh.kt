@@ -12,10 +12,13 @@ import com.jcraft.jsch.SocketFactory
 import com.jcraft.jsch.UserInfo
 import java.io.InputStream
 import java.net.Socket
+import java.util.concurrent.ConcurrentHashMap
 
 /** Une session SSH dans le lien (AD-6). Chaque terminal, transfert et suivi est un canal de cette session. */
 class Ssh(private val lien: Lien, private val secrets: Secrets, private val surFin: () -> Unit) {
     @Volatile private var session: Session? = null
+    /** JSch ne réveille pas ces canaux à la fin de la session : ils attendraient deux heures. */
+    private val enOuverture = ConcurrentHashMap.newKeySet<Channel>()
 
     val vivante get() = session?.isConnected == true && lien.vivant
 
@@ -48,7 +51,10 @@ class Ssh(private val lien: Lien, private val secrets: Secrets, private val surF
             override fun getInputStream() = lien.entree
             override fun getOutputStream() = lien.sortie
             override fun getSocket(): Socket? = null
-            override fun close() = surFin()
+            override fun close() {
+                enOuverture.forEach { synchronized(it) { (it as Object).notifyAll() } }
+                surFin()
+            }
         })
         try {
             s.connect()
@@ -69,7 +75,12 @@ class Ssh(private val lien: Lien, private val secrets: Secrets, private val surF
         @Suppress("UNCHECKED_CAST") val canal = s.openChannel(type) as C
         preparer(canal)
         // Une coupure peut durer une heure : ne pas abandonner avant le lien.
-        canal.connect(2 * 3600 * 1000)
+        enOuverture += canal
+        try {
+            canal.connect(2 * 3600 * 1000)
+        } finally {
+            enOuverture -= canal
+        }
         return canal
     }
 
