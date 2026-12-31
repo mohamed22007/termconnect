@@ -7,7 +7,8 @@ import type { Canal, Tunnel } from './tunnel.ts';
 
 /** Délai par défaut avant d'abandonner un lien coupé. L'app peut le changer. */
 const DELAI = 300;
-const RAPPELS = [0, 2, 5, 10, 15];
+// Pas tout de suite : pendant un changement de tunnel, l'ancien peut finir juste avant que le nouveau serve.
+const RAPPELS = [1, 2, 5, 10, 15];
 
 interface Lien {
   id: string;
