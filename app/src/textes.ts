@@ -56,11 +56,6 @@ export function erreurConnexion(code: CodeErreur | null): Explication {
         titre: ERREURS.mauvais_laptop,
         detail: "Sa clé n'est pas celle du QR code. La connexion a été coupée.",
       };
-    case 'acces_retire':
-      return {
-        titre: ERREURS.acces_retire,
-        detail: 'Pour revenir, supprimez ce laptop dans les paramètres, puis scannez un nouveau QR code.',
-      };
     case 'version':
       return { titre: ERREURS.version, detail: "Le laptop et l'app n'ont pas la même version." };
     default:

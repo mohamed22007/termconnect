@@ -24,7 +24,6 @@ const ERREURS: [string, CodeErreur | null, string][] = [
   ['E04-REQ-08', 'p2p_bloque', 'Connexion directe bloquée, essayez un autre réseau'],
   ['E04-REQ-10', 'rendezvous_panne', 'Service de rendez-vous en panne'],
   ['E04-REQ-16', null, 'Déconnecté'],
-  ['E07-REQ-13', 'acces_retire', 'Accès retiré'],
 ];
 for (const [numero, erreur, texte] of ERREURS) {
   test(`${numero}, E04-REQ-11 et 17 : « ${texte} », puis « Réessayer »`, () =>
@@ -43,6 +42,19 @@ for (const [numero, erreur, texte] of ERREURS) {
       assert.equal((await appels(page, 'connecter')).length, 1);
     }));
 }
+
+test('E07-REQ-13 : accès retiré par le laptop, dit même si le moteur a déjà oublié le laptop', () =>
+  avecApp({ etat: CONNECTE }, async (page) => {
+    // Comme le moteur : l'appairage est effacé dans le même événement.
+    await page.evaluate(() => window.faux.regler({ laptop: null, lien: 'deconnecte', erreur: 'acces_retire' }));
+    await page.getByRole('heading', { name: 'Scannez le QR code du laptop' }).waitFor();
+    assert.match((await page.getByRole('alert').textContent())!, /^Accès retiré/);
+    await verifierTaille(page);
+    // Un scan annulé efface ce message.
+    await page.evaluate(() => window.faux.qr({ raison: 'annule' }));
+    await page.getByRole('button', { name: 'Scanner le QR code' }).click();
+    await page.waitForFunction(() => document.querySelector('[role=alert]')?.textContent === '');
+  }));
 
 test("E04-REQ-12 : pendant la reconnexion, la liste reste et l'état change", () =>
   avecApp({ etat: CONNECTE }, async (page) => {

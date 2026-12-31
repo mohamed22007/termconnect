@@ -1,7 +1,7 @@
 import { rejet, type Contexte, type Ecran } from '../app.ts';
 import { bouton, el, icone, titre } from '../dom.ts';
 import type { Appairage, CodeErreur } from '../moteur.ts';
-import { erreurAppairage, propre } from '../textes.ts';
+import { ERREURS, erreurAppairage, propre } from '../textes.ts';
 
 /** Ajouter un laptop : scanner, comparer les 4 chiffres, puis confirmer sur le laptop. */
 export function appairage(ctx: Contexte): Ecran {
@@ -118,7 +118,8 @@ export function appairage(ctx: Contexte): Ecran {
     else echec(a.erreur ?? 'interne');
   });
 
-  depart();
+  // Le moteur a déjà effacé l'appairage : cet écran est le seul à pouvoir le dire.
+  depart(ctx.etat.erreur === 'acces_retire' ? `${ERREURS.acces_retire} par le laptop. Pour revenir, scannez un nouveau QR code.` : '');
   return {
     element,
     // « Laptop ajouté » doit être lu, même si l'état du moteur change avant.
