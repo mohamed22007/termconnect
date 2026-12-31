@@ -1,0 +1,351 @@
+import { FitAddon } from '@xterm/addon-fit';
+import { Terminal as Xterm } from '@xterm/xterm';
+import '@xterm/xterm/css/xterm.css';
+import { rejet, type Contexte, type Ecran, type Fabrique } from '../app.ts';
+import { bouton, el, icone, titre } from '../dom.ts';
+import type { Etat, EtatLien } from '../moteur.ts';
+import { depuisBase64, texteVersBase64, versBase64 } from '../octets.ts';
+import { ERREURS, erreurConnexion, propre } from '../textes.ts';
+import { avecCtrl, collage, fleche, type Fleche } from '../touches.ts';
+import { accueil } from './accueil.ts';
+import { reessayer } from './cadre.ts';
+import { fermerTerminal } from './terminaux.ts';
+
+const POLICE = '14px "JetBrains Mono"';
+/** Les Ctrl les plus utiles, sans passer par le clavier. Les autres se tapent au clavier. */
+const LETTRES = ['C', 'D', 'Z', 'L', 'R', 'A', 'E', 'U', 'W', 'K', 'X', 'O'];
+
+export const terminal =
+  (id: string, nom: string): Fabrique =>
+  (ctx) =>
+    ouvrir(ctx, id, nom);
+
+function ouvrir(ctx: Contexte, id: string, nom: string): Ecran {
+  const xterm = new Xterm({
+    fontFamily: '"JetBrains Mono", monospace',
+    fontSize: 14,
+    lineHeight: 1.2,
+    cursorBlink: true,
+    // Rend le contenu lisible par TalkBack.
+    screenReaderMode: true,
+    theme: {
+      background: '#08191d',
+      foreground: '#e6f1ef',
+      cursor: '#ff7a59',
+      cursorAccent: '#08191d',
+      selectionBackground: '#28565f',
+    },
+  });
+  const ajuster = new FitAddon();
+  xterm.loadAddon(ajuster);
+  // Liens cachés derrière un texte (OSC 8) et presse-papiers (OSC 52) : ce qui s'affiche
+  // sur le laptop ne doit ni ouvrir une page ni changer le téléphone.
+  xterm.parser.registerOscHandler(8, () => true);
+  xterm.parser.registerOscHandler(52, () => true);
+
+  const ecran = el('div', 'xterm-boite');
+  const entete = titre(propre(nom));
+  const dossier = el('bdi', 'mono fin');
+  const bandeau = el('div', { classe: 'bandeau', attributs: { role: 'status' } });
+  const lettres = el('div', { classe: 'lettres', attributs: { role: 'group', 'aria-label': 'Ctrl et une lettre' } });
+  lettres.hidden = true;
+
+  let canal: string | null = null;
+  let ouverture = false;
+  let lien: EtatLien | null = null;
+  let pret = false;
+  let ctrl = false;
+  let taille = '';
+  /** Sorties reçues avant de connaître le numéro du canal. */
+  let avance: { canal: string; donnees: string }[] = [];
+
+  // Une seule écriture à la fois : l'ordre des touches est gardé. Une file par canal :
+  // une écriture restée sans réponse pendant une coupure ne bloque pas le canal suivant.
+  let file: { attente: string[]; occupee: boolean } = { attente: [], occupee: false };
+  async function ecrire(donnees: string): Promise<void> {
+    if (canal === null) return;
+    const cible = canal;
+    const f = file;
+    f.attente.push(donnees);
+    if (f.occupee) return;
+    f.occupee = true;
+    while (f.attente.length && canal === cible) {
+      try {
+        await ctx.moteur.ecrire({ canal: cible, donnees: f.attente.shift()! });
+      } catch (e) {
+        f.attente = [];
+        if (canal === cible) ctx.message(ERREURS[rejet(e).code]);
+      }
+    }
+    f.occupee = false;
+  }
+
+  function armerCtrl(oui: boolean): void {
+    ctrl = oui;
+    toucheCtrl.setAttribute('aria-pressed', String(oui));
+    lettres.hidden = !oui;
+  }
+
+  xterm.onData((texte) => {
+    // Les réponses automatiques de xterm commencent par Échap : Ctrl ne les concerne pas.
+    if (ctrl && !texte.startsWith('\x1b')) {
+      const change = avecCtrl(texte);
+      armerCtrl(false);
+      if (change !== null) texte = change;
+    }
+    void ecrire(texteVersBase64(texte));
+  });
+  xterm.onBinary((texte) => void ecrire(versBase64(Uint8Array.from(texte, (c) => c.charCodeAt(0)))));
+
+  /**
+   * Le clavier d'Android garde un mot « en composition » jusqu'à l'espace. Avant une touche
+   * spéciale, ce mot doit partir : `cd Doc` puis Tab. Une touche vide le fait envoyer par
+   * xterm, puis vider le champ termine la composition côté clavier.
+   */
+  function finirMot(): void {
+    if (!compose || !xterm.textarea) return;
+    compose = false;
+    xterm.textarea.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true }));
+    xterm.textarea.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true }));
+    xterm.textarea.value = '';
+  }
+  let compose = false;
+
+  function ecouterClavier(champ: HTMLTextAreaElement): void {
+    let touche = false;
+    let finMot = false;
+    champ.addEventListener('keydown', (e) => (touche ||= e.isTrusted));
+    champ.addEventListener('keyup', () => (touche = false));
+    champ.addEventListener('compositionstart', () => (compose = true));
+    champ.addEventListener('compositionend', () => {
+      compose = false;
+      finMot = true;
+      setTimeout(() => (finMot = false));
+    });
+    champ.addEventListener('input', (evenement) => {
+      const e = evenement as InputEvent;
+      // Après Ctrl, la première lettre part tout de suite, sans attendre la fin du mot.
+      if (compose) {
+        if (ctrl && e.data) setTimeout(finirMot);
+        return;
+      }
+      // Texte inséré sans touche (dictée, suggestion) : xterm l'ignore quand TalkBack est pris en charge.
+      if (e.inputType === 'insertText' && e.data && !touche && !finMot) xterm.input(e.data);
+    });
+  }
+
+  const touche = (texte: string | SVGSVGElement, etiquette: string, action: () => void) => {
+    const b = bouton(
+      texte,
+      'touche',
+      () => {
+        finirMot();
+        action();
+      },
+      { 'aria-label': etiquette },
+    );
+    // Garder le focus dans le terminal, sinon le clavier se ferme.
+    b.addEventListener('pointerdown', (e) => e.preventDefault());
+    b.addEventListener('mousedown', (e) => e.preventDefault());
+    return b;
+  };
+  const envoyer = (suite: string) => void ecrire(texteVersBase64(suite));
+  const toucheFleche = (etiquette: string, sens: Fleche) =>
+    touche(icone(sens, 22), etiquette, () => {
+      envoyer(fleche(sens, xterm.modes.applicationCursorKeysMode, ctrl));
+      armerCtrl(false);
+    });
+  const toucheCtrl = touche('Ctrl', 'Ctrl', () => armerCtrl(!ctrl));
+  toucheCtrl.setAttribute('aria-pressed', 'false');
+  lettres.append(
+    ...LETTRES.map((l) =>
+      touche(l, `Ctrl ${l}`, () => {
+        envoyer(avecCtrl(l)!);
+        armerCtrl(false);
+      }),
+    ),
+  );
+  const clavier = el(
+    'div',
+    { classe: 'touches', attributs: { role: 'group', 'aria-label': 'Touches spéciales' } },
+    toucheCtrl,
+    touche('Tab', 'Tab', () => envoyer('\t')),
+    touche('Esc', 'Échap', () => envoyer('\x1b')),
+    toucheFleche('Haut', 'haut'),
+    toucheFleche('Bas', 'bas'),
+    toucheFleche('Gauche', 'gauche'),
+    toucheFleche('Droite', 'droite'),
+  );
+
+  /** Au début, et après une longue coupure : le laptop renvoie tout le contenu. */
+  async function attacher(): Promise<void> {
+    if (!pret || ouverture || canal !== null || !ctx.actif) return;
+    ouverture = true;
+    avance = [];
+    const { cols, rows } = xterm;
+    taille = `${cols}x${rows}`;
+    try {
+      const recu = await ctx.moteur.ouvrirTerminal({ id, colonnes: cols, lignes: rows });
+      if (!ctx.actif) {
+        ctx.moteur.detacher(recu).catch(() => {});
+        return;
+      }
+      canal = recu.canal;
+      file = { attente: [], occupee: false };
+      xterm.reset();
+      for (const s of avance) if (s.canal === canal) xterm.write(depuisBase64(s.donnees));
+      redimensionner();
+      // Le bouton « Réessayer » a disparu avec le focus.
+      if (document.activeElement === document.body) xterm.focus();
+    } catch (e) {
+      const { code } = rejet(e);
+      if (code === 'non_connecte') return;
+      partir(code === 'introuvable' ? 'terminal_ferme' : code);
+    } finally {
+      ouverture = false;
+      avance = [];
+    }
+  }
+
+  function partir(raison?: keyof typeof ERREURS): void {
+    if (!ctx.actif) return;
+    const texte = raison && ERREURS[raison];
+    if (texte) ctx.message(texte);
+    ctx.aller(accueil);
+  }
+
+  function redimensionner(): void {
+    if (!pret || !ecran.clientWidth || !ecran.clientHeight) return;
+    ajuster.fit();
+    const nouvelle = `${xterm.cols}x${xterm.rows}`;
+    if (canal === null || nouvelle === taille) return;
+    taille = nouvelle;
+    ctx.moteur.redimensionner({ canal, colonnes: xterm.cols, lignes: xterm.rows }).catch(() => {});
+  }
+
+  ctx.sur('sortie', (s) => {
+    if (s.canal === canal) xterm.write(depuisBase64(s.donnees));
+    else if (ouverture) avance.push(s);
+  });
+  ctx.sur('canalFerme', (c) => {
+    if (c.canal !== canal) return;
+    canal = null;
+    if (c.raison === 'non_connecte') {
+      // Le lien peut déjà être revenu : l'ancien canal est seulement remplacé.
+      if (ctx.etat.lien === 'connecte') window.setTimeout(() => void attacher(), 500);
+    } else partir(c.raison);
+  });
+  ctx.sur('terminaux', ({ terminaux }) => {
+    const t = terminaux.find((x) => x.id === id);
+    if (!t) return;
+    entete.textContent = propre(t.nom);
+    dossier.textContent = propre(t.dossier);
+  });
+
+  function etat(e: Etat = ctx.etat): void {
+    if (e.lien === lien) return;
+    lien = e.lien;
+    if (lien === 'connecte') {
+      bandeau.replaceChildren();
+      void attacher();
+    } else if (lien === 'deconnecte') {
+      bandeau.replaceChildren(
+        el('span', {}, e.erreur ? `Déconnecté. ${erreurConnexion(e.erreur).titre}` : 'Déconnecté'),
+        bouton('Réessayer', 'bouton second', () => reessayer(ctx)),
+      );
+    } else {
+      bandeau.replaceChildren(el('span', {}, 'Reconnexion… Les commandes continuent sur le laptop.'));
+    }
+  }
+
+  // xterm ne suit pas le doigt. tmux garde l'historique et attend la molette.
+  let doigt: number | null = null;
+  ecran.addEventListener('touchstart', (e) => (doigt = e.touches.length === 1 ? e.touches[0]!.clientY : null), { passive: true });
+  ecran.addEventListener(
+    'touchmove',
+    (e) => {
+      if (doigt === null) return;
+      e.preventDefault();
+      // Sans souris, xterm changerait la molette en flèches : elles rappelleraient d'anciennes commandes.
+      if (xterm.modes.mouseTrackingMode === 'none' && xterm.buffer.active.type === 'alternate') return;
+      const { clientX, clientY } = e.touches[0]!;
+      xterm.element?.dispatchEvent(
+        new WheelEvent('wheel', { deltaY: doigt - clientY, clientX, clientY, bubbles: true, cancelable: true }),
+      );
+      doigt = clientY;
+    },
+    { passive: false },
+  );
+  ecran.addEventListener(
+    'paste',
+    (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      xterm.paste(collage(e.clipboardData?.getData('text/plain') ?? ''));
+    },
+    { capture: true },
+  );
+
+  let minuteur = 0;
+  const observateur = new ResizeObserver(() => {
+    clearTimeout(minuteur);
+    minuteur = window.setTimeout(redimensionner, 80);
+  });
+
+  // La police doit être prête avant la mesure des caractères.
+  void Promise.all([document.fonts.load(POLICE), document.fonts.load(`bold ${POLICE}`)])
+    .catch(() => {})
+    .then(() => {
+      if (!ctx.actif) return;
+      xterm.open(ecran);
+      const champ = xterm.textarea!;
+      champ.setAttribute('autocomplete', 'off');
+      champ.setAttribute('aria-label', 'Écrire dans le terminal');
+      ecouterClavier(champ);
+      pret = true;
+      ajuster.fit();
+      observateur.observe(ecran);
+      xterm.focus();
+      etat();
+    });
+
+  ctx.moteur
+    .terminaux()
+    .then(({ terminaux }) => {
+      const t = terminaux.find((x) => x.id === id);
+      if (!t || !ctx.actif) return;
+      entete.textContent = propre(t.nom);
+      dossier.textContent = propre(t.dossier);
+    })
+    .catch(() => {});
+
+  return {
+    element: el(
+      'div',
+      'cadre terminal',
+      el(
+        'header',
+        'simple',
+        bouton(icone('retour'), 'rond-bouton', () => partir(), { 'aria-label': 'Retour aux terminaux' }),
+        el('div', 'noms', entete, dossier),
+        bouton(icone('fermer'), 'rond-bouton', () => void fermerTerminal(ctx, id), { 'aria-label': 'Fermer ce terminal' }),
+      ),
+      bandeau,
+      el('main', 'xterm-zone', ecran),
+      lettres,
+      clavier,
+    ),
+    etat,
+    retour() {
+      partir();
+      return true;
+    },
+    fermer() {
+      clearTimeout(minuteur);
+      observateur.disconnect();
+      if (canal !== null) ctx.moteur.detacher({ canal }).catch(() => {});
+      canal = null;
+      xterm.dispose();
+    },
+  };
+}
