@@ -45,6 +45,7 @@ function afficher(texte: string, fin: number, sortie = process.stdout): () => vo
   tout();
   const minuteur = setInterval(() => sortie.write(`\r\x1b[K${reste()}`), 1000);
   sortie.on('resize', tout);
+  process.stdin.resume(); // ce qui est tapé maintenant est jeté : ce n'est pas la réponse à la question
   const quitter = () => {
     ranger();
     console.log("Annulé. Aucun téléphone n'a été ajouté.");
@@ -55,6 +56,7 @@ function afficher(texte: string, fin: number, sortie = process.stdout): () => vo
     process.off('SIGINT', quitter);
     clearInterval(minuteur);
     sortie.off('resize', tout);
+    process.stdin.pause();
     sortie.write('\x1b[2J\x1b[H'); // le code ne doit pas rester à l'écran
   };
   return ranger;
