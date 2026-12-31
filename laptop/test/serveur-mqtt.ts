@@ -5,7 +5,7 @@ import { Aedes } from 'aedes';
 import { createWebSocketStream, WebSocketServer } from 'ws';
 
 /** Petit serveur MQTT local pour les essais. Avec `compte`, il refuse les autres accès. */
-export async function serveurMqtt(o: { port?: number; compte?: [string, string]; tls?: { key: string; cert: string } } = {}) {
+export async function serveurMqtt(o: { hote?: string; port?: number; compte?: [string, string]; tls?: { key: string; cert: string } } = {}) {
   const aedes = await Aedes.createBroker({
     authenticate: (_c, u, p, ok) => ok(null, !o.compte || (u === o.compte[0] && p?.toString() === o.compte[1])),
     authorizeForward: (_c, p) => {
@@ -24,7 +24,7 @@ export async function serveurMqtt(o: { port?: number; compte?: [string, string];
   const http: Server = o.tls ? createTls(o.tls) : createServer();
   const ws = new WebSocketServer({ server: http, path: '/mqtt' });
   ws.on('connection', (s, req) => aedes.handle(createWebSocketStream(s) as never, req as never));
-  await new Promise<void>((ok) => http.listen(o.port ?? 0, '127.0.0.1', ok));
+  await new Promise<void>((ok) => http.listen(o.port ?? 0, o.hote ?? '127.0.0.1', ok));
   const port = (http.address() as AddressInfo).port;
   return {
     url: `${o.tls ? 'wss' : 'ws'}://127.0.0.1:${port}/mqtt`,

@@ -1,4 +1,6 @@
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'node:crypto';
+import { ADDRCONFIG, type LookupAddress } from 'node:dns';
+import { lookup } from 'node:dns/promises';
 import mqtt, { type MqttClient } from 'mqtt';
 import type { Serveur } from './serveurs.ts';
 
@@ -64,13 +66,25 @@ export interface Ecoute {
   arreter(): void;
 }
 
-/** Une connexion par serveur, gardée ouverte. Chaque message passe par tous les serveurs. */
+/** Toutes les adresses d'un serveur. */
+export type Resolveur = (hote: string) => Promise<LookupAddress[]>;
+const resoudreDns: Resolveur = (hote) => lookup(hote, { all: true, hints: ADDRCONFIG });
+
+/**
+ * Des connexions gardées ouvertes vers chaque serveur. Chaque message passe par toutes.
+ * Un serveur public peut avoir plusieurs adresses qui ne se transmettent rien (vu avec broker.emqx.io).
+ * Le téléphone arrive sur l'une d'elles, au hasard : le laptop doit être sur toutes.
+ */
 export class Rendezvous {
-  private clients: MqttClient[] = [];
+  private clients = new Map<string, MqttClient>();
   private sujets = new Map<string, (octets: Buffer) => void>();
   private liste: Serveur[] = [];
+  private minuteur: NodeJS.Timeout | null = null;
+  private tour = 0;
+  private readonly resoudre: Resolveur;
 
-  constructor(liste: Serveur[]) {
+  constructor(liste: Serveur[], resoudre = resoudreDns) {
+    this.resoudre = resoudre;
     this.changer(liste);
   }
 
@@ -82,26 +96,60 @@ export class Rendezvous {
   /** À faire quand l'adresse du laptop change : les anciennes connexions sont mortes sans le savoir. */
   relancer(): void {
     this.couper();
-    this.clients = this.liste.map((s) => {
-      const c = mqtt.connect(s.url, {
-        ...options(s),
-        reconnectPeriod: 3_000,
-        reconnectOnConnackError: true,
-        queueQoSZero: false, // un vieux message ne sert à rien après une coupure
-        resubscribe: false, // fait plus bas, à chaque connexion
-      });
-      c.on('reconnect', () => (c.options.clientId = identifiant()));
-      c.on('connect', () => {
-        if (this.sujets.size) c.subscribe([...this.sujets.keys()], { qos: 0 }, () => {});
-      });
-      c.on('message', (sujet, octets) => this.sujets.get(sujet)?.(octets));
-      c.on('error', () => {}); // l'état se lit avec `connectes`, et le client réessaie seul
-      return c;
+    void this.ajuster(this.tour);
+  }
+
+  /** Les adresses d'un serveur peuvent changer : elles sont relues toutes les 30 s. */
+  private async ajuster(tour: number): Promise<void> {
+    let manque = false;
+    await Promise.all(
+      this.liste.map(async (s) => {
+        // Un compte privé est un seul serveur : une connexion suffit, et ses minutes sont comptées.
+        if (s.utilisateur) return this.connecter(s.url, s);
+        const adresses = await this.resoudre(new URL(s.url).hostname).catch(() => []);
+        if (tour !== this.tour) return;
+        manque ||= !adresses.length;
+        for (const a of adresses.slice(0, 4)) this.connecter(`${s.url} ${a.address}`, s, a);
+        for (const [nom, c] of this.clients) {
+          if (!nom.startsWith(`${s.url} `) || c.connected || adresses.some((a) => nom.endsWith(` ${a.address}`))) continue;
+          c.end(true);
+          this.clients.delete(nom);
+        }
+      }),
+    );
+    if (tour === this.tour) this.minuteur = setTimeout(() => void this.ajuster(tour), manque ? 3_000 : 30_000);
+  }
+
+  private connecter(nom: string, s: Serveur, adresse?: LookupAddress): void {
+    if (this.clients.has(nom)) return;
+    const c = mqtt.connect(s.url, {
+      ...options(s),
+      reconnectPeriod: 3_000,
+      reconnectOnConnackError: true,
+      queueQoSZero: false, // un vieux message ne sert à rien après une coupure
+      resubscribe: false, // fait plus bas, à chaque connexion
+      ...(adresse && {
+        wsOptions: {
+          lookup: (_hote: string, o: { all?: boolean }, suite: (e: null, a: string | LookupAddress[], f?: number) => void) =>
+            o.all ? suite(null, [adresse]) : suite(null, adresse.address, adresse.family),
+        },
+      }),
     });
+    c.on('reconnect', () => (c.options.clientId = identifiant()));
+    c.on('connect', () => {
+      if (this.sujets.size) c.subscribe([...this.sujets.keys()], { qos: 0 }, () => {});
+    });
+    c.on('message', (sujet, octets) => this.sujets.get(sujet)?.(octets));
+    c.on('error', () => {}); // l'état se lit avec `connectes`, et le client réessaie seul
+    this.clients.set(nom, c);
+  }
+
+  private get prets(): MqttClient[] {
+    return [...this.clients.values()].filter((c) => c.connected);
   }
 
   get connectes(): number {
-    return this.clients.filter((c) => c.connected).length;
+    return this.prets.length;
   }
 
   /** `moi` : le sens des messages reçus. Les doublons sont retirés, sauf les offres, à répondre de nouveau. */
@@ -116,23 +164,25 @@ export class Rendezvous {
       if (vus.size > 500) vus.delete(vus.values().next().value!);
       recevoir(m);
     });
-    for (const c of this.clients) if (c.connected) c.subscribe(lecture.sujet, { qos: 0 }, () => {});
+    for (const c of this.prets) c.subscribe(lecture.sujet, { qos: 0 }, () => {});
     return {
       envoyer: (m) => {
         const octets = chiffrer(envoi, { id: identifiant(), ...m });
         if (octets.length > TAILLE_MAX) return;
-        for (const c of this.clients) if (c.connected) c.publish(envoi.sujet, octets, { qos: 0, retain: false });
+        for (const c of this.prets) c.publish(envoi.sujet, octets, { qos: 0, retain: false });
       },
       arreter: () => {
         this.sujets.delete(lecture.sujet);
-        for (const c of this.clients) if (c.connected) c.unsubscribe(lecture.sujet, () => {});
+        for (const c of this.prets) c.unsubscribe(lecture.sujet, () => {});
       },
     };
   }
 
   private couper(): void {
-    for (const c of this.clients) c.end(true);
-    this.clients = [];
+    this.tour++;
+    if (this.minuteur) clearTimeout(this.minuteur);
+    for (const c of this.clients.values()) c.end(true);
+    this.clients.clear();
   }
 
   fermer(): void {

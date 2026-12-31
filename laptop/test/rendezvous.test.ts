@@ -76,6 +76,39 @@ test('deux serveurs : tout passe par les deux, un doublon est reçu une fois, un
   await a2.fermer();
 });
 
+test('un serveur à plusieurs adresses qui ne se parlent pas : le laptop est sur toutes, et suit les changements', async () => {
+  const a = await serveurMqtt({ hote: '127.0.0.1' });
+  const b = await serveurMqtt({ hote: '127.0.0.2', port: a.port });
+  const url = `ws://deux.test:${a.port}/mqtt`;
+  const resoudre = (...ips: string[]) => async () => ips.map((address) => ({ address, family: 4 }));
+  const cle = randomBytes(32);
+  const laptop = new Rendezvous([{ url }], resoudre('127.0.0.1', '127.0.0.2'));
+  let recus = 0;
+  laptop.ecouter(cle, 'vers-laptop', () => recus++);
+  await jusque(() => laptop.connectes === 2);
+  for (const [n, ip] of ['127.0.0.1', '127.0.0.2'].entries()) {
+    const tel = new Rendezvous([{ url }], resoudre(ip));
+    const e = tel.ecouter(cle, 'vers-telephone', () => {});
+    await jusque(() => tel.connectes === 1);
+    await attendre(100);
+    e.envoyer({ essai: 'e', type: 'candidat', candidat: 'c', mid: '0' });
+    await jusque(() => recus === n + 1);
+    tel.fermer();
+  }
+  laptop.fermer();
+
+  // Sans DNS au début, puis avec : la connexion se fait seule.
+  let ips: { address: string; family: number }[] = [];
+  const tard = new Rendezvous([{ url }], async () => ips);
+  await attendre(200);
+  assert.equal(tard.connectes, 0);
+  ips = [{ address: '127.0.0.1', family: 4 }];
+  await jusque(() => tard.connectes === 1);
+  tard.fermer();
+  await a.fermer();
+  await b.fermer();
+});
+
 test('adresse nue, adresse complète, adresse refusée', () => {
   for (const a of ['exemple.test', ' Exemple.test ', 'exemple.test:8883', 'mqtts://exemple.test:8883', 'wss://exemple.test:8084/mqtt', 'wss://exemple.test:8084'])
     assert.equal(normaliser(a), 'wss://exemple.test:8084/mqtt', a);
