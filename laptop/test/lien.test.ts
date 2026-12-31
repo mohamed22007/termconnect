@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer, type AddressInfo, type Server, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -235,6 +235,19 @@ test('le plus grand tunnel gagne, même si un plus ancien parle après lui', asy
   assert.deepEqual([deux.ferme, trois.ferme], [true, false]);
   assert.equal(p.acces.etat()?.etat, 'connecte');
   p.acces.finir('stop');
+});
+
+test('disque plein : la date de connexion ne peut pas être écrite, la connexion marche', async () => {
+  const avant = process.env.XDG_STATE_HOME;
+  const fichier = join(mkdtempSync(join(tmpdir(), 'tc-')), 'fichier');
+  writeFileSync(fichier, '');
+  process.env.XDG_STATE_HOME = fichier; // aucune écriture possible dessous
+  const p = appaires();
+  await p.lien.essayer(10_000);
+  assert.equal(p.acces.etat()?.etat, 'connecte');
+  p.acces.finir('stop');
+  assert.deepEqual(p.perdus, [p.ajout.telephone]);
+  process.env.XDG_STATE_HOME = avant;
 });
 
 test('revoke pendant qu’un tunnel attend BONJOUR : SSH n’est pas ouvert', async () => {

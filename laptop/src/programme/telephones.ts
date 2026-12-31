@@ -43,7 +43,14 @@ function modifier(id: string, changement: Partial<Telephone>): void {
   ecrirePrive(chemin(), r);
 }
 
-export const noterConnexion = (id: string) => modifier(id, { derniere: secondes() });
+/** Une simple date : un disque plein ne doit pas empêcher la connexion. */
+export function noterConnexion(id: string): void {
+  try {
+    modifier(id, { derniere: secondes() });
+  } catch {
+    // La date d'avant reste affichée.
+  }
+}
 
 export function ajouter(t: Pick<Telephone, 'id' | 'nom' | 'secret'>, cle: string): Telephone {
   const r = lire();
