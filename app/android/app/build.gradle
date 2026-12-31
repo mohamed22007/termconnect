@@ -14,11 +14,16 @@ android {
         // Fournis par le workflow de publication, à partir du tag.
         versionCode Integer.parseInt(System.getenv("TERMCONNECT_VERSION_CODE") ?: "1")
         versionName System.getenv("TERMCONNECT_VERSION") ?: "0.0.0"
+        // Les téléphones Android 15 sont en arm64. Pour un émulateur : -Pabi=x86_64
+        ndk { abiFilters project.findProperty('abi') ?: 'arm64-v8a' }
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
              // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
+    }
+    packaging {
+        resources.excludes += ['META-INF/INDEX.LIST', 'META-INF/io.netty.versions.properties', 'META-INF/versions/**', 'META-INF/DEPENDENCIES']
     }
     buildTypes {
         // Pas de clé ici : l'APK sort non signé, puis .github/scripts/signer-apk.sh le signe.
@@ -41,6 +46,12 @@ dependencies {
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation project(':capacitor-android')
+    // Pas 150.7871.10 : son journal ne peut plus être coupé et montre des adresses IP dans logcat.
+    implementation 'io.github.webrtc-sdk:android:144.7559.15'
+    implementation 'com.github.mwiede:jsch:2.28.10'
+    implementation 'org.bouncycastle:bcprov-jdk18on:1.87' // Ed25519 et X25519 pour JSch sur Android
+    implementation 'com.hivemq:hivemq-mqtt-client:1.4.2'
+    implementation platform('com.hivemq:hivemq-mqtt-client-websocket:1.4.2')
     testImplementation "junit:junit:$junitVersion"
     testImplementation "org.json:json:20261213"
 }

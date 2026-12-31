@@ -1,21 +1,17 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# WebRTC : le code natif appelle ces classes par leur nom.
+-keep class org.webrtc.** { *; }
+-keep class org.jni_zero.** { *; }
+-dontwarn org.jni_zero.**
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# JSch charge ses algorithmes par leur nom.
+-keep class com.jcraft.jsch.** { *; }
+-dontwarn com.jcraft.jsch.**
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
-
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Client MQTT de HiveMQ et Netty. Netty lit les types génériques de ses classes pendant l'exécution.
+-keepattributes Signature,InnerClasses,EnclosingMethod
+-keep,allowshrinking class io.netty.** { *; }
+-keep,allowshrinking class com.hivemq.client.internal.mqtt.** extends io.netty.channel.ChannelHandler
+-keepclassmembers class org.jctools.** { *; }
+-dontwarn io.netty.**
+-dontwarn org.slf4j.**
+-dontwarn org.bouncycastle.**
