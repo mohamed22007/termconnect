@@ -4,6 +4,8 @@ import java.io.File
 import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.fail
 import org.junit.Test
@@ -60,6 +62,21 @@ class ProtocoleTest {
                 assertEquals(autres.optString(texte, "pas_term_connect"), x.code.name)
             }
         }
+    }
+
+    @Test fun `certificat du laptop`() {
+        val attendu = ByteArray(32) { it.toByte() }
+        fun ligne(octets: ByteArray, type: String = "sha-256") = "a=fingerprint:$type " + octets.joinToString(":") { "%02X".format(it) }
+        val bonne = ligne(attendu)
+        val fausse = ligne(ByteArray(32) { 7 })
+        fun accepte(vararg lignes: String) = Essai.certificatAttendu((listOf("v=0") + lignes + "a=setup:active").joinToString("\r\n"), attendu)
+        assertTrue(accepte(bonne))
+        assertTrue(accepte(bonne.lowercase(), "m=application 9 UDP/DTLS/SCTP webrtc-datachannel", bonne))
+        assertFalse(accepte())
+        assertFalse(accepte(fausse))
+        assertFalse(accepte(bonne, "m=application 9 UDP/DTLS/SCTP webrtc-datachannel", fausse))
+        assertFalse(accepte(fausse, bonne))
+        assertFalse(accepte(ligne(attendu, "sha-1")))
     }
 
     @Test fun trames() {
