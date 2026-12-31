@@ -1,0 +1,7 @@
+#!/bin/sh
+# Désinstallation seulement : une mise à jour garde le réglage SSH.
+set -e
+if [ "$1" = remove ]; then
+  /usr/lib/termconnect/reglage-ssh annuler ||
+    echo "termconnect : le réglage SSH d'avant n'a pas pu être remis. Voir /etc/ssh/sshd_config.d/10-termconnect.conf" >&2
+fi

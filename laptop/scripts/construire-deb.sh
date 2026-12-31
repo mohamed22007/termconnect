@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Construit dist/termconnect.deb. Le numéro vient de TERMCONNECT_VERSION.
-# Le paquet ne contient aucun script d'installation : il ne change aucun réglage du système.
+# L'installation ne change aucun réglage du système. La désinstallation remet le réglage SSH d'avant.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -17,6 +17,9 @@ npx --no-install esbuild src/cli.ts \
 
 install -d -m 755 "$racine" "$racine/DEBIAN" "$racine/usr" "$racine/usr/bin"
 install -m 755 dist/termconnect "$racine/usr/bin/termconnect"
+install -d -m 755 "$racine/usr/lib" "$racine/usr/lib/termconnect"
+install -m 755 systeme/reglage-ssh "$racine/usr/lib/termconnect/reglage-ssh"
+install -m 755 systeme/prerm "$racine/DEBIAN/prerm"
 cat > "$racine/DEBIAN/control" <<CONTROL
 Package: termconnect
 Version: $version

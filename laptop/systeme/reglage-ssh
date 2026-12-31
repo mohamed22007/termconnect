@@ -1,0 +1,154 @@
+#!/usr/bin/env bash
+# Usage : reglage-ssh appliquer|annuler|verifier
+# Rend le serveur SSH joignable seulement depuis le laptop lui-même, ou remet l'état d'avant.
+# Seule partie de Term Connect lancée en administrateur : aucun autre argument n'est accepté.
+set -euo pipefail
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C
+umask 022
+
+REGLAGE=/etc/ssh/sshd_config.d/10-termconnect.conf
+ETAT=/var/lib/termconnect/ssh-avant
+
+erreur() { echo "$*" >&2; exit 1; }
+installe() { [[ "$(dpkg-query -W -f='${db:Status-Status}' openssh-server 2>/dev/null)" == installed ]]; }
+oui_non() { if "$@" > /dev/null 2>&1; then echo oui; else echo non; fi; }
+ecoutes() { ss -Hltn 'sport = :22' | awk '{print $4}'; }
+ouvert_au_reseau() { ecoutes | grep -qvxE '127\.0\.0\.1:22|\[::1\]:22'; }
+repond() { [[ "$(timeout 5 bash -c 'exec 3<>/dev/tcp/127.0.0.1/22 && head -c4 <&3' 2>/dev/null)" == SSH- ]]; }
+ipv6_local() { [[ "$(cat /proc/sys/net/ipv6/conf/lo/disable_ipv6 2>/dev/null || echo 1)" == 0 ]]; }
+
+contenu() {
+  echo "# Écrit par « termconnect setup ». Retiré quand le paquet termconnect est désinstallé."
+  echo "ListenAddress 127.0.0.1"
+  if ipv6_local; then echo "ListenAddress ::1"; fi
+}
+
+verifier() {
+  if ouvert_au_reseau; then
+    echo "Le port SSH est encore ouvert au réseau : $(ecoutes | sort -u | paste -sd' ')" >&2
+    return 1
+  fi
+  if ! repond; then
+    echo "SSH ne répond pas sur le laptop (127.0.0.1, port 22)." >&2
+    return 1
+  fi
+}
+
+# Un ancien ssh.service garde le port, et systemd refuse alors de relancer ssh.socket.
+# L'arrêter ne coupe pas les sessions SSH déjà ouvertes.
+relancer() {
+  systemctl daemon-reload
+  if [[ "$(systemctl is-enabled ssh.service 2>/dev/null)" == enabled ]] && ! systemctl is-active -q ssh.socket; then
+    systemctl restart ssh.service
+  else
+    systemctl stop ssh.service
+    systemctl enable ssh.socket 2>/dev/null
+    systemctl restart ssh.socket
+  fi
+}
+
+# Port ou ListenAddress écrit ailleurs : la cause la plus probable d'un échec.
+autres_reglages() {
+  local fichiers
+  fichiers="$(grep -lEis '^[[:space:]]*(ListenAddress|Port)[[:space:]]' /etc/ssh/sshd_config /etc/ssh/sshd_config.d/*.conf | grep -vxF "$REGLAGE" | paste -sd' ')" || true
+  [[ -z "$fichiers" ]] || echo "Un autre réglage (Port ou ListenAddress) gêne dans : $fichiers"
+}
+
+noter_etat() {
+  [[ ! -e "$ETAT" ]] || return 0
+  install -d -m 700 "$(dirname "$ETAT")"
+  local present
+  present="$(oui_non installe)"
+  {
+    echo "installe=$present"
+    for unite in ssh.socket ssh.service; do
+      echo "active_$unite=$(oui_non systemctl is-active "$unite")"
+      echo "enabled_$unite=$(oui_non systemctl is-enabled "$unite")"
+    done
+  } > "$ETAT.tmp"
+  mv "$ETAT.tmp" "$ETAT"
+}
+
+avant() { grep -qx "$1=oui" "$ETAT"; }
+
+remettre() {
+  rm -f "$REGLAGE"
+  [[ -e "$ETAT" ]] || return 0
+  if installe; then
+    systemctl daemon-reload
+    # D'abord tout arrêter, puis relancer seulement ce qui tournait avant.
+    systemctl stop ssh.socket ssh.service 2>/dev/null || true
+    for unite in ssh.socket ssh.service; do
+      if avant "enabled_$unite"; then systemctl enable "$unite" 2>/dev/null || return 1; else systemctl disable "$unite" 2>/dev/null || true; fi
+    done
+    if avant active_ssh.socket; then
+      systemctl start ssh.socket || return 1
+    elif avant active_ssh.service; then
+      systemctl start ssh.service || return 1
+    fi
+  fi
+  rm -f "$ETAT"
+  rmdir "$(dirname "$ETAT")" 2>/dev/null || true
+}
+
+appliquer() {
+  if installe && [[ -e "$ETAT" && "$(cat "$REGLAGE" 2>/dev/null)" == "$(contenu)" ]] && verifier 2>/dev/null; then
+    echo "SSH est déjà réservé à ce laptop."
+    return 0
+  fi
+
+  # Déjà appliqué avant : en cas d'échec, on garde ce réglage au lieu de rouvrir SSH.
+  local nouveau=oui
+  [[ ! -e "$ETAT" ]] || nouveau=non
+  noter_etat
+  trap 'echec "$nouveau"' EXIT
+
+  install -d -m 755 /etc/ssh/sshd_config.d
+  contenu > "$REGLAGE.tmp"
+  chmod 644 "$REGLAGE.tmp"
+  mv "$REGLAGE.tmp" "$REGLAGE"
+
+  # Le réglage est écrit avant l'installation : le port n'est jamais ouvert au réseau.
+  if ! installe; then
+    echo "Installation du serveur SSH d'Ubuntu…"
+    DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 apt-get install -y -q openssh-server > /dev/null ||
+      erreur "Le serveur SSH n'a pas pu être installé. Vérifiez Internet, puis relancez."
+  fi
+
+  mkdir -p /run/sshd
+  sshd -t || erreur "Le réglage SSH d'Ubuntu contient une erreur."
+  relancer || erreur "Le serveur SSH ne redémarre pas. $(autres_reglages)"
+  verifier || erreur "SSH n'a pas pu être réservé à ce laptop. $(autres_reglages)"
+  trap - EXIT
+  echo "SSH est maintenant réservé à ce laptop."
+}
+
+echec() {
+  trap - EXIT
+  if [[ "$1" == oui ]]; then
+    if remettre; then
+      echo "L'ancien réglage SSH est remis." >&2
+    else
+      echo "L'ancien réglage SSH n'a pas pu être remis complètement. État d'avant : $ETAT" >&2
+    fi
+  fi
+  exit 1
+}
+
+annuler() {
+  if [[ ! -e "$ETAT" && ! -e "$REGLAGE" ]]; then return 0; fi
+  remettre || erreur "L'ancien réglage SSH n'a pas pu être remis complètement. État d'avant : $ETAT"
+  if ouvert_au_reseau; then
+    echo "ATTENTION : le réglage SSH d'avant est remis. SSH est de nouveau ouvert au réseau."
+  else
+    echo "Le réglage SSH d'avant est remis."
+  fi
+}
+
+[[ $# -eq 1 && "$1" =~ ^(appliquer|annuler|verifier)$ ]] || erreur "Usage : reglage-ssh appliquer|annuler|verifier"
+[[ "$1" == verifier || $EUID -eq 0 ]] || erreur "Cette commande demande les droits administrateur."
+if [[ "$1" != verifier ]]; then
+  exec 9> /run/termconnect-ssh.lock
+  flock -n 9 || erreur "Un autre réglage SSH est déjà en cours."
+fi
+"$1"
