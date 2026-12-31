@@ -45,11 +45,19 @@ function afficher(texte: string, fin: number, sortie = process.stdout): () => vo
   tout();
   const minuteur = setInterval(() => sortie.write(`\r\x1b[K${reste()}`), 1000);
   sortie.on('resize', tout);
-  return () => {
+  const quitter = () => {
+    ranger();
+    console.log("Annulé. Aucun téléphone n'a été ajouté.");
+    process.exit(130);
+  };
+  process.on('SIGINT', quitter);
+  const ranger = () => {
+    process.off('SIGINT', quitter);
     clearInterval(minuteur);
     sortie.off('resize', tout);
     sortie.write('\x1b[2J\x1b[H'); // le code ne doit pas rester à l'écran
   };
+  return ranger;
 }
 
 /** Pose la question sans bloquer : le programme peut finir l'appairage pendant ce temps. */

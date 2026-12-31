@@ -100,9 +100,12 @@ export class Flux {
     return this.consomme;
   }
 
-  /** L'autre côté peut-il vraiment avoir reçu `n` octets ? */
+  /**
+   * L'autre côté peut-il vraiment avoir reçu `n` octets ? Un nombre plus petit que le dernier RECU est normal :
+   * l'ancien tunnel, plus rapide, continue pendant que BONJOUR arrive par le nouveau.
+   */
   possible(n: number): boolean {
-    return Number.isSafeInteger(n) && n >= this.confirme && n <= this.envoyeMax;
+    return Number.isSafeInteger(n) && n >= 0 && n <= this.envoyeMax;
   }
 
   /** Continue sur ce tunnel, à partir du nombre d'octets reçus par l'autre côté. */

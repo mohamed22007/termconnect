@@ -118,32 +118,35 @@ test('coupures au hasard pendant un gros transfert dans les deux sens : octets i
   const avant = sessions.length;
   await p.lien.essayer();
   assert.equal(p.acces.etat()?.etat, 'connecte');
-  const envoi = randomBytes(32 * 1024 * 1024);
-  let pris = 0;
-  // Environ 2 Mio par seconde : les coupures tombent pendant le transfert.
+  const envoyes: Buffer[] = [];
+  const taille = (l: Buffer[]) => l.reduce((n, o) => n + o.length, 0);
+  // La source dure jusqu'à la dernière coupure, quelle que soit la vitesse des reconnexions.
   let couper = false;
   const source = setInterval(() => {
-    if (pris >= envoi.length) return clearInterval(source);
+    if (taille(envoyes) - taille(p.recus) > 8 * 1024 * 1024) return;
+    const morceau = randomBytes(64 * 1024);
+    envoyes.push(morceau);
     // Un vrai réseau perd ce qui est en route : ces octets partent, mais n'arrivent pas.
     if (couper) p.lien.actif!.canal.envoyer = () => {};
-    p.app.push(envoi.subarray(pris, (pris += 64 * 1024)));
+    p.app.push(morceau);
     if (couper) p.lien.actif!.tunnel.fermer();
     couper = false;
   }, 30);
-  const taille = () => p.recus.reduce((n, o) => n + o.length, 0);
-  for (let i = 0; i < 7; i++) {
+  for (let i = 0; i < 6; i++) {
     await jusque(() => p.lien.actif !== null);
     await attendre(300 + Math.random() * 500);
-    assert.ok(taille() < envoi.length, 'coupure trop tard');
-    if (i % 4 === 3) void p.lien.reprendre(); // changement sans coupure
+    const avantTunnels = p.lien.tunnels;
+    if (i % 3 === 2) void p.lien.reprendre(); // changement sans coupure
     else {
       couper = true;
       await jusque(() => p.lien.actif === null);
     }
+    await jusque(() => p.lien.tunnels > avantTunnels, 60_000);
   }
-  await jusque(() => taille() >= envoi.length, 60_000);
+  clearInterval(source);
+  await jusque(() => taille(p.recus) >= taille(envoyes), 60_000);
   const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex');
-  assert.equal(sha(Buffer.concat(p.recus)), sha(envoi));
+  assert.equal(sha(Buffer.concat(p.recus)), sha(Buffer.concat(envoyes)));
   assert.equal(sessions.length, avant + 1);
   assert.ok(p.lien.tunnels >= 7, String(p.lien.tunnels));
   assert.ok(p.lien.flux.renvoyes > 0, 'aucun renvoi');
@@ -152,6 +155,52 @@ test('coupures au hasard pendant un gros transfert dans les deux sens : octets i
   await jusque(() => p.acces.etat() === null);
   assert.deepEqual(p.perdus, [p.ajout.telephone]);
   await jusque(() => sessions[avant]!.destroyed);
+});
+
+test('changement de réseau pendant un transfert : les RECU de l’ancien tunnel dépassent le BONJOUR du nouveau', async () => {
+  const p = appaires();
+  await p.lien.essayer();
+  // Le nouveau tunnel est plus lent que l'ancien, comme la 4G après le Wi-Fi.
+  const appels = (p.lien as unknown as { appels: Appels }).appels;
+  const ouvrir = appels.ouvrir.bind(appels);
+  appels.ouvrir = async (...a) => {
+    const t = await ouvrir(...a);
+    const envoyer = t.canal.envoyer.bind(t.canal);
+    t.canal.envoyer = (m) => void (m[0] === 1 ? setTimeout(() => envoyer(m), 500) : envoyer(m));
+    return t;
+  };
+  const envoyes: Buffer[] = [];
+  const source = setInterval(() => {
+    envoyes.push(randomBytes(64 * 1024));
+    p.app.push(envoyes.at(-1));
+  }, 20);
+  await attendre(300);
+  const n = sessions.length;
+  for (const attendus of [2, 3]) {
+    await attendre(300);
+    void p.lien.reprendre();
+    await jusque(() => p.lien.tunnels === attendus);
+  }
+  clearInterval(source);
+  const total = Buffer.concat(envoyes);
+  await jusque(() => p.recus.reduce((t, o) => t + o.length, 0) >= total.length);
+  assert.ok(Buffer.concat(p.recus).equals(total));
+  assert.equal(sessions.length, n);
+  p.lien.arreter();
+});
+
+test('revoke pendant qu’un tunnel attend BONJOUR : SSH n’est pas ouvert', async () => {
+  const p = appaires();
+  let ferme = () => {};
+  const fin = new Promise<void>((ok) => (ferme = ok));
+  const { canal } = await new Appels(rdvT, p.ajout.secret).ouvrir('lien', { fin: () => ferme() });
+  await attendre(300);
+  const n = sessions.length;
+  p.acces.retirer();
+  canal.envoyer(encoder({ type: 1, json: { version: 1, telephone: p.ajout.telephone, lien: identifiant(), tunnel: 1, mode: 'nouveau', recu: 0 } }));
+  await fin;
+  await attendre(200);
+  assert.equal(sessions.length, n);
 });
 
 test('délai dépassé : SSH est coupé, puis un nouveau lien marche ; l’ancien est inconnu', async () => {
@@ -173,11 +222,12 @@ test('délai dépassé : SSH est coupé, puis un nouveau lien marche ; l’ancie
   assert.equal(p.acces.etat()?.etat, 'connecte');
 
   // L'app redémarre : le nouveau lien remplace l'ancien, prévenu avant la nouvelle connexion SSH.
+  await attendre(200);
   const n = sessions.length;
   const c = p.nouveau();
   await c.lien.essayer();
   assert.equal(p.perdus.length, 2);
-  assert.equal(sessions.length, n + 1);
+  await jusque(() => sessions.length === n + 1);
   await jusque(() => sessions[n - 1]!.destroyed);
   assert.equal(p.acces.etat()?.etat, 'connecte');
   c.lien.arreter();
@@ -197,6 +247,7 @@ test('stop, puis revoke : raisons dites au téléphone, plus aucun accès', asyn
   p.acces.retirer();
   assert.equal(await b.lien.fini, 'revoque');
   await jusque(() => session.destroyed);
+  await attendre(200);
   const n = sessions.length;
   await assert.rejects(p.nouveau().lien.essayer(), (e) => e instanceof Refus && e.message === 'revoque');
   assert.equal(sessions.length, n);

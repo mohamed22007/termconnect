@@ -93,7 +93,7 @@ export class Acces {
   /** null : le tunnel est refusé. */
   private saluer(b: Bonjour, t: { canal: Canal; tunnel: Tunnel }): Lien | null {
     const fermer = () => (t.tunnel.fermer(), null);
-    if (b.version !== 1 || b.telephone !== this.telephone.id || typeof b.lien !== 'string') return fermer();
+    if (this.revoque || b.version !== 1 || b.telephone !== this.telephone.id || typeof b.lien !== 'string') return fermer();
     if (!Number.isSafeInteger(b.tunnel) || !Number.isSafeInteger(b.recu)) return fermer();
     const repondre = (recu: number) =>
       t.canal.envoyer(encoder({ type: 1, json: { version: 1, telephone: b.telephone, lien: b.lien, tunnel: b.tunnel, mode: b.mode, recu } }));
