@@ -1,0 +1,53 @@
+:root {
+  color-scheme: dark;
+  font-family: 'Space Grotesk', system-ui, sans-serif;
+  background: #0e2a30;
+  color: #f3f6f4;
+}
+
+body {
+  margin: 0;
+}
+
+main {
+  max-width: 32rem;
+  margin: 0 auto;
+  padding: 2rem 1.25rem;
+}
+
+button {
+  width: 100%;
+  min-height: 3.25rem;
+  border: 0;
+  border-radius: 0.75rem;
+  background: #ff7a59;
+  color: #0e2a30;
+  font: inherit;
+  font-size: 1.125rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+button:focus-visible {
+  outline: 3px solid #f3f6f4;
+  outline-offset: 3px;
+}
+
+#resultat {
+  margin-top: 1.5rem;
+  font-size: 1.125rem;
+}
+
+#resultat p {
+  margin: 0.5rem 0;
+}
+
+#resultat code {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  overflow-wrap: anywhere;
+}
