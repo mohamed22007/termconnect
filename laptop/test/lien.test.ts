@@ -137,6 +137,15 @@ test('flux : un RECU plus loin que le renvoi en cours ne décale pas les octets'
   f.detruire();
 });
 
+test('flux : une source bloquée ne remplit pas la mémoire', () => {
+  const f = new Flux(new Duplex({ read() {}, write() {} })); // n'écrit jamais
+  const morceau = Buffer.alloc(16_000);
+  let position = 0;
+  while (position < 20 * 1024 * 1024 && f.recevoir(position, morceau)) position += morceau.length;
+  assert.ok(position > 4 * 1024 * 1024 + 64 * 1024 && position <= 8 * 1024 * 1024, String(position));
+  f.detruire();
+});
+
 test('coupures au hasard pendant un gros transfert dans les deux sens : octets identiques, une seule session', async () => {
   const p = appaires();
   const avant = sessions.length;
