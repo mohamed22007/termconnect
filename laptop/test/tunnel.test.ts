@@ -29,6 +29,14 @@ test('tunnel avec un certificat choisi : messages dans les deux sens, fermeture 
   ca.envoyer('après'); // ne plante pas
 });
 
+test('empreinte : une seule, même répétée', () => {
+  const ligne = (o: string, algo = 'sha-256') => `a=fingerprint:${algo} ${Array(32).fill(o).join(':')}\r\n`;
+  assert.equal(empreinteSdp(`v=0\r\n${ligne('AB')}m=application\r\n${ligne('AB')}`), Array(32).fill('ab').join(':'));
+  assert.equal(empreinteSdp(`v=0\r\n${ligne('AB')}m=application\r\n${ligne('CD')}`), null);
+  assert.equal(empreinteSdp(`${ligne('AB')}${ligne('AB', 'sha-384')}`), null);
+  assert.equal(empreinteSdp('v=0\r\n'), null);
+});
+
 test('un tunnel fermé ne donne plus les messages déjà en attente', async () => {
   let a: Tunnel, b: Tunnel;
   const canaux = Promise.all([
