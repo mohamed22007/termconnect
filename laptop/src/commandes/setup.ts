@@ -9,6 +9,12 @@ export interface Outils {
   dire(texte: string): void;
   /** null : plus personne ne répond (Ctrl-C, Ctrl-D, entrée fermée). */
   demander(question: string): Promise<string | null>;
+  /** Pareil, sans afficher la réponse. */
+  demanderCache(question: string): Promise<string | null>;
+  /** Un compte de rendez-vous privé est déjà enregistré. */
+  comptePrive(): boolean;
+  /** Demande et enregistre ce compte. */
+  rendezvous(): Promise<number>;
   /** Lance une commande dans le terminal et donne son code de sortie. */
   lancer(commande: string, args: string[]): number;
   /** Adresses où le port SSH écoute, par exemple « 0.0.0.0:22 ». */
@@ -93,6 +99,15 @@ export async function setup(o: Outils): Promise<number> {
     ecrireVeille(o.chemin, { automatique, ecran_ferme });
     o.dire('\nPréparation terminée.');
     if (refus.length) o.dire(`Ce qui ne marchera pas :\n${refus.map((r) => `- ${r}`).join('\n')}`);
+
+    o.dire(
+      '\n4. Rendez-vous privé (facultatif)\n' +
+        'Le téléphone et le laptop se trouvent grâce à un serveur public gratuit.\n' +
+        'Un compte privé gratuit, chez EMQX par exemple, rend ce service plus fiable.',
+    );
+    if (o.comptePrive()) o.dire('Déjà fait. Pour le changer : termconnect rendezvous');
+    else if (await accord('Avez-vous un compte à ajouter ?')) await o.rendezvous();
+    else o.dire('Pour le faire plus tard : termconnect rendezvous');
     return 0;
   } catch (e) {
     if (e instanceof Abandon) {

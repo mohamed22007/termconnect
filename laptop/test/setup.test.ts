@@ -27,6 +27,9 @@ function faux(reponses: (string | null)[], options: Partial<Outils> & { codes?: 
       return codes[ligne] ?? 0;
     },
     ecoutesSsh: () => [],
+    demanderCache: async () => null,
+    comptePrive: () => true,
+    rendezvous: async () => 0,
     ...options,
   };
   return { o, chemin, lances, reponses, texte: () => dits.join('\n') };
@@ -111,4 +114,14 @@ test('les autres réglages sont gardés, un fichier abîmé n’est pas écrasé
   assert.equal(await setup(f.o), 1);
   assert.equal(readFileSync(f.chemin, 'utf8'), 'veille = [');
   assert.deepEqual(f.lances, []);
+});
+
+test('compte de rendez-vous : proposé à la fin, seulement s’il manque', async () => {
+  for (const [reponse, demandes] of [['oui', 1], ['non', 0]] as const) {
+    let n = 0;
+    const f = faux(['non', 'non', 'non', reponse], { comptePrive: () => false, rendezvous: async () => ++n });
+    assert.equal(await setup(f.o), 0);
+    assert.equal(n, demandes);
+    assert.notEqual(lireVeille(f.chemin), null);
+  }
 });

@@ -1,0 +1,12 @@
+# Lancé par « termconnect start ». Sans section [Install] : il ne démarre jamais seul.
+[Unit]
+Description=Term Connect
+
+[Service]
+ExecStart=/usr/bin/termconnect _programme
+Restart=on-failure
+RestartSec=3
+RuntimeDirectory=termconnect
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=restart
+UMask=0077

@@ -10,22 +10,34 @@ racine=dist/paquet
 
 rm -rf dist
 npx --no-install esbuild src/cli.ts \
-  --bundle --platform=node --target=node22 --format=cjs \
+  --bundle --platform=node --target=node22 --format=cjs --external:node-datachannel \
   --define:__VERSION__="\"$version\"" \
   --banner:js='#!/usr/bin/node' \
-  --outfile=dist/termconnect
+  --outfile=dist/termconnect.cjs
 
 install -d -m 755 "$racine" "$racine/DEBIAN" "$racine/usr" "$racine/usr/bin"
-install -m 755 dist/termconnect "$racine/usr/bin/termconnect"
 install -d -m 755 "$racine/usr/lib" "$racine/usr/lib/termconnect"
+install -m 755 dist/termconnect.cjs "$racine/usr/lib/termconnect/termconnect.cjs"
+ln -s ../lib/termconnect/termconnect.cjs "$racine/usr/bin/termconnect"
+install -d -m 755 "$racine/usr/lib/systemd" "$racine/usr/lib/systemd/user"
+install -m 644 systeme/termconnect.service "$racine/usr/lib/systemd/user/termconnect.service"
+
+# WebRTC est une bibliothèque compilée : elle ne peut pas entrer dans le fichier unique.
+natif=@node-datachannel/linux-x64-gnu
+for module in node-datachannel/package.json node-datachannel/LICENSE node-datachannel/dist/esm/lib \
+  detect-libc/package.json detect-libc/LICENSE detect-libc/lib "$natif"; do
+  mkdir -p "$racine/usr/lib/termconnect/node_modules/$(dirname "$module")"
+  cp -r "node_modules/$module" "$racine/usr/lib/termconnect/node_modules/$module"
+done
+chmod -R u=rwX,go=rX "$racine/usr/lib/termconnect/node_modules"
 install -m 755 systeme/reglage-ssh "$racine/usr/lib/termconnect/reglage-ssh"
 install -m 755 systeme/prerm "$racine/DEBIAN/prerm"
 cat > "$racine/DEBIAN/control" <<CONTROL
 Package: termconnect
 Version: $version
-Architecture: all
+Architecture: amd64
 Maintainer: mohamed22007 <mohamed22007@users.noreply.github.com>
-Depends: nodejs (>= 22)
+Depends: nodejs (>= 22), openssl
 Section: net
 Priority: optional
 Homepage: https://github.com/mohamed22007/termconnect
