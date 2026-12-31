@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { setTimeout as attendre } from 'node:timers/promises';
+import { start } from '../src/commandes/programme.ts';
 import { appeler } from '../src/programme/api.ts';
 import { identifiant } from '../src/programme/rendezvous.ts';
 import { nettoyer } from '../src/programme/tunnel.ts';
@@ -21,7 +22,9 @@ function lancer(dossier: string) {
     import { syncBuiltinESMExports } from 'node:module';
     dns.lookup = async () => [];
     syncBuiltinESMExports();
-    await (await import(${JSON.stringify(new URL('../src/programme/programme.ts', import.meta.url).href)})).lancer();`;
+    globalThis.__VERSION__ = 'essai';
+    process.argv = ['node', 'termconnect', '_programme'];
+    await import(${JSON.stringify(new URL('../src/cli.ts', import.meta.url).href)});`;
   const env = { ...process.env, HOME: dossier, XDG_STATE_HOME: join(dossier, 'etat'), XDG_CONFIG_HOME: join(dossier, 'config'), XDG_RUNTIME_DIR: join(dossier, 'run') };
   return spawn(process.execPath, ['--input-type=module', '-e', script], { env, stdio: 'ignore' });
 }
@@ -45,4 +48,26 @@ test('revoke quand authorized_keys ne peut pas être changé : l’erreur est di
   rdv.fermer();
   programme.kill();
   await mqtt.fermer();
+});
+
+test('telephones.json abîmé : start le dit, et le programme relancé s’arrête au lieu de rester sourd', async () => {
+  const dossier = mkdtempSync(join(tmpdir(), 'tc-'));
+  for (const d of ['etat/termconnect', 'run/termconnect', 'config/termconnect']) mkdirSync(join(dossier, d), { recursive: true });
+  writeFileSync(join(dossier, 'etat/termconnect/telephones.json'), '{"abi');
+  writeFileSync(join(dossier, 'config/termconnect/config.toml'), '[veille]\nautomatique = false\necran_ferme = false\n');
+  const fin = (p: ChildProcess) => (p.exitCode === null ? new Promise((ok) => p.once('exit', ok)) : p.exitCode);
+  const un = lancer(dossier);
+  for (let i = 0; i < 100 && !(await appeler({ type: 'etat' }, join(dossier, 'run/termconnect/programme.sock'))); i++) await attendre(100);
+  const { XDG_CONFIG_HOME, XDG_RUNTIME_DIR, PATH } = process.env;
+  Object.assign(process.env, { XDG_CONFIG_HOME: join(dossier, 'config'), XDG_RUNTIME_DIR: join(dossier, 'run'), PATH: '' }); // jamais le vrai systemctl
+  assert.equal(await start(), 1);
+  for (const [nom, v] of Object.entries({ XDG_CONFIG_HOME, XDG_RUNTIME_DIR, PATH })) v === undefined ? delete process.env[nom] : (process.env[nom] = v);
+  un.kill('SIGKILL');
+  await fin(un);
+
+  writeFileSync(join(dossier, 'run/termconnect/ouvert'), '');
+  const deux = lancer(dossier);
+  const code = await Promise.race([fin(deux), attendre(5_000, 'encore vivant')]);
+  deux.kill('SIGKILL');
+  assert.equal(code, 1);
 });
